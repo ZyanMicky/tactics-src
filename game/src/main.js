@@ -1,0 +1,508 @@
+// Sunpetal Command — controller. Mouse and keyboard command five
+// pollinator heroes across three maps; every strike is forecast first,
+// every enemy telegraphs its intent, and the swarm answers as one phase.
+
+import { TILE, COLS, ROWS, BOARD_X, BOARD_Y } from './config.js';
+import {
+  newBattle, reachableTiles, attackTiles, forecast, resolveAttack,
+  planEnemy, refreshIntents, startPlayerPhase, checkEnd, campaignRank,
+  heroesOf, foesOf, unitAt, canHit,
+} from './engine.js';
+import { draw, tileCenter } from './render.js';
+import { unlockAudio, toggleMute, sfx } from './audio.js';
+
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+let mapIndex = 0;
+let carry = null;
+let totalTurns = 0;
+let state = newBattle(0, null);
+refreshIntents(state);
+state.log.unshift(state.map.intro);
+state.log.unshift('Turn 1 — click a hero. Blue = move, red = attack range.');
+
+const ui = {
+  selected: null, reach: null, attackTiles: null, path: null,
+  cursor: { x: 1, y: 6 }, forecast: null, forecastTarget: null,
+  floaters: [], particles: [], buttons: [], banner: null,
+  undo: null, abilityArmed: false, campaignWon: false, rank: '', totalTurns: 0,
+};
+
+let enemyQueue = [];
+let enemyTimer = 0;
+let animating = null;
+
+function select(unit) {
+  ui.selected = unit;
+  ui.abilityArmed = false;
+  ui.forecast = null;
+  ui.forecastTarget = null;
+  if (unit && unit.side === 'hero' && !unit.acted && state.phase === 'player') {
+    ui.reach = unit.moved ? new Map([[unit.x + ',' + unit.y, { cost: 0, path: [{ x: unit.x, y: unit.y }] }]])
+      : reachableTiles(state, unit);
+    ui.attackTiles = attackTiles(state, unit);
+  } else {
+    ui.reach = null;
+    ui.attackTiles = unit ? attackTiles(state, unit) : null;
+  }
+  if (unit) ui.cursor = { x: unit.x, y: unit.y };
+}
+
+function burst(x, y, color, n) {
+  for (let i = 0; i < (n || 14); i++) {
+    const a = Math.random() * Math.PI * 2;
+    const sp = 0.6 + Math.random() * 2.2;
+    ui.particles.push({
+      x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 1,
+      r: 2 + Math.random() * 3.5, color, age: 0, life: 550 + Math.random() * 450,
+    });
+  }
+}
+
+function showEvents(events) {
+  for (const e of events) {
+    const { cx, cy } = tileCenter(e.unit.x, e.unit.y);
+    const color = e.type === 'miss' ? '#ffffff' : e.type === 'crit' ? '#ffd166' : e.type === 'heal' ? '#57cc99' : '#ff5d5d';
+    ui.floaters.push({ text: e.text, x: cx, y: cy - 34, color, age: 0, big: e.type === 'crit' || e.type === 'fall' });
+    if (e.type === 'hit' || e.type === 'crit') { burst(cx, cy, '#ffb703'); sfx[e.type === 'crit' ? 'crit' : 'hit'](); }
+    if (e.type === 'miss') sfx.miss();
+    if (e.type === 'fall') { burst(cx, cy, '#e4572e', 26); sfx.fall(); }
+    if (e.type === 'heal') { burst(cx, cy, '#57cc99'); sfx.heal(); }
+  }
+}
+
+function afterHeroActs(hero) {
+  ui.undo = null;
+  ui.abilityArmed = false;
+  if (state.over) { onMapEnd(); return; }
+  const next = heroesOf(state).find((h) => !h.acted);
+  select(next || hero);
+  if (!next) state.log.unshift('All heroes have acted — press Space to end the turn.');
+}
+
+function heroAttack(hero, foe, opts) {
+  const events = resolveAttack(state, hero, foe, opts || {});
+  showEvents(events);
+  hero.acted = true;
+  if (opts && opts.dashAgain && hero.alive && !state.over) {
+    hero.acted = false;
+    hero.moved = false;
+    state.log.unshift('Pippa stings and darts away — she may move again!');
+    select(hero);
+    return;
+  }
+  afterHeroActs(hero);
+}
+
+function useAbility(hero, targetUnit, tile) {
+  const name = hero.ability.name;
+  hero.cooldown = hero.ability.cooldown;
+  sfx.ability();
+  if (name === 'Shieldwall') {
+    hero.shield = 4;
+    for (const ally of heroesOf(state)) {
+      if (Math.abs(ally.x - hero.x) + Math.abs(ally.y - hero.y) === 1) ally.shield = 4;
+    }
+    const { cx, cy } = tileCenter(hero.x, hero.y);
+    burst(cx, cy, '#48cae4', 22);
+    ui.floaters.push({ text: 'SHIELDWALL +4 DEF', x: cx, y: cy - 40, color: '#caf0f8', age: 0, big: true });
+    state.log.unshift('Bram raises Shieldwall: +4 DEF for him and adjacent allies.');
+    hero.acted = true;
+    afterHeroActs(hero);
+  } else if (name === 'Pollen Mend') {
+    const healed = Math.min(9, targetUnit.maxHp - targetUnit.hp);
+    targetUnit.hp += healed;
+    showEvents([{ type: 'heal', unit: targetUnit, text: '+' + healed + ' HP' }]);
+    state.log.unshift('Lumen mends ' + targetUnit.name + ' for ' + healed + ' HP.');
+    hero.acted = true;
+    afterHeroActs(hero);
+  } else if (name === 'Splash Croak') {
+    const events = [];
+    for (const foe of foesOf(state)) {
+      if (Math.abs(foe.x - tile.x) + Math.abs(foe.y - tile.y) <= 1) {
+        foe.hp -= 6;
+        foe.flash = 1;
+        events.push({ type: 'hit', unit: foe, text: 'SPLASH -6' });
+        if (foe.hp <= 0) {
+          foe.hp = 0; foe.alive = false; state.kills++; state.pollen += 12;
+          events.push({ type: 'fall', unit: foe, text: 'FALLEN' });
+        }
+      }
+    }
+    const { cx, cy } = tileCenter(tile.x, tile.y);
+    burst(cx, cy, '#7fd4e8', 30);
+    showEvents(events);
+    state.log.unshift('Tiko croaks a splash over the swarm!');
+    checkEnd(state);
+    hero.acted = true;
+    afterHeroActs(hero);
+  } else if (name === 'Sun Arrow') {
+    state.log.unshift('Sora looses a Sun Arrow — cover means nothing.');
+    heroAttack(hero, targetUnit, { ignoreCover: true, bonus: 2 });
+  } else if (name === 'Sting Dash') {
+    heroAttack(hero, targetUnit, { bonus: 4, dashAgain: true });
+  }
+}
+
+function armAbility() {
+  const hero = ui.selected;
+  if (!hero || hero.side !== 'hero' || hero.acted || hero.cooldown > 0 || state.phase !== 'player') return;
+  if (hero.ability.name === 'Shieldwall') { useAbility(hero); return; }
+  ui.abilityArmed = true;
+  const hints = {
+    'Pollen Mend': 'Click an ally within range 3 to mend.',
+    'Splash Croak': 'Click a foe: splash hits it and its neighbours.',
+    'Sun Arrow': 'Click a foe in range: piercing shot, +2 damage.',
+    'Sting Dash': 'Click an adjacent foe: +4 damage, then move again.',
+  };
+  state.log.unshift(hints[hero.ability.name] || 'Choose a target.');
+  sfx.select();
+}
+
+function moveHero(hero, x, y, path) {
+  ui.undo = { hero, x: hero.x, y: hero.y };
+  hero.x = x; hero.y = y; hero.moved = true;
+  animating = { unit: hero, path: path && path.length > 1 ? path : null, t: 0 };
+  sfx.move();
+  select(hero);
+  ui.undo = ui.undo; // keep undo across re-select
+  refreshIntents(state);
+}
+
+function clickTile(x, y) {
+  if (state.phase !== 'player' || state.over) return;
+  ui.cursor = { x, y };
+  const clicked = unitAt(state, x, y);
+  const sel = ui.selected;
+
+  if (ui.abilityArmed && sel && sel.side === 'hero') {
+    const name = sel.ability.name;
+    if (name === 'Pollen Mend' && clicked && clicked.side === 'hero'
+      && Math.abs(clicked.x - sel.x) + Math.abs(clicked.y - sel.y) <= 3) {
+      useAbility(sel, clicked); return;
+    }
+    if ((name === 'Sun Arrow' || name === 'Sting Dash') && clicked && clicked.side === 'foe' && canHit(sel, clicked)) {
+      useAbility(sel, clicked); return;
+    }
+    if (name === 'Splash Croak' && clicked && clicked.side === 'foe'
+      && Math.abs(clicked.x - x) + Math.abs(clicked.y - y) === 0
+      && Math.abs(clicked.x - sel.x) + Math.abs(clicked.y - sel.y) <= 3) {
+      useAbility(sel, clicked, { x, y }); return;
+    }
+    ui.abilityArmed = false;
+  }
+
+  if (sel && sel.side === 'hero' && !sel.acted && clicked && clicked.side === 'foe' && canHit(sel, clicked)) {
+    heroAttack(sel, clicked);
+    return;
+  }
+  if (sel && sel.side === 'hero' && !sel.acted && !sel.moved && ui.reach && ui.reach.has(x + ',' + y)
+    && !(x === sel.x && y === sel.y)) {
+    moveHero(sel, x, y, ui.reach.get(x + ',' + y).path);
+    return;
+  }
+  if (clicked) { select(clicked); sfx.select(); }
+}
+
+function endTurn() {
+  if (state.phase !== 'player' || state.over) return;
+  state.phase = 'enemy';
+  ui.banner = { title: 'ENEMY PHASE', sub: 'The ember swarm answers…' };
+  setTimeout(() => { ui.banner = null; }, 1100);
+  sfx.turn();
+  enemyQueue = foesOf(state).slice();
+  enemyTimer = 650;
+  ui.reach = null; ui.attackTiles = null; ui.forecast = null; ui.forecastTarget = null;
+}
+
+function stepEnemy() {
+  const foe = enemyQueue.shift();
+  if (!foe) {
+    if (!state.over) {
+      startPlayerPhase(state);
+      ui.banner = { title: 'TURN ' + state.turn, sub: 'Dawn breaks. Your move, Commander.' };
+      setTimeout(() => { ui.banner = null; }, 1100);
+      sfx.turn();
+      const first = heroesOf(state).find((h) => !h.acted);
+      if (first) select(first);
+    } else onMapEnd();
+    return;
+  }
+  if (!foe.alive) { enemyTimer = 60; return; }
+  select(foe);
+  const plan = planEnemy(state, foe);
+  foe.x = plan.x; foe.y = plan.y;
+  animating = { unit: foe, path: plan.path && plan.path.length > 1 ? plan.path : null, t: 0 };
+  if (plan.action === 'attack' && plan.target && plan.target.alive) {
+    const events = resolveAttack(state, foe, plan.target);
+    setTimeout(() => showEvents(events), 340);
+    enemyTimer = 780;
+  } else {
+    enemyTimer = 420;
+  }
+  if (state.over) enemyQueue = [];
+}
+
+function onMapEnd() {
+  totalTurns += state.turn;
+  ui.totalTurns = totalTurns;
+  if (state.result === 'won') {
+    sfx.win();
+    if (mapIndex === 2) {
+      ui.campaignWon = true;
+      ui.rank = campaignRank(state, totalTurns, heroesOf(state).length);
+    }
+  } else sfx.lose();
+}
+
+function advance() {
+  if (ui.campaignWon) {
+    mapIndex = 0; carry = null; totalTurns = 0; ui.campaignWon = false;
+    state = newBattle(0, null);
+  } else if (state.result === 'won') {
+    carry = state.units.filter((u) => u.side === 'hero').map((u) => (u.alive ? u.hp : 10));
+    mapIndex++;
+    state = newBattle(mapIndex, carry);
+  } else {
+    state = newBattle(mapIndex, carry);
+  }
+  refreshIntents(state);
+  ui.undo = null;
+  state.log.unshift(state.map.intro);
+  state.log.unshift(state.map.name + ' — ' + state.map.objective + '.');
+  const first = heroesOf(state)[0];
+  if (first) select(first);
+}
+
+function restartMap() {
+  state = newBattle(mapIndex, carry);
+  refreshIntents(state);
+  ui.campaignWon = false;
+  ui.undo = null;
+  state.log.unshift(state.map.name + ' restarted. ' + state.map.objective + '.');
+  select(heroesOf(state)[0]);
+}
+
+function handleButton(id) {
+  unlockAudio();
+  if (id === 'endturn') endTurn();
+  else if (id === 'ability') armAbility();
+  else if (id === 'wait') {
+    const hero = ui.selected;
+    if (hero && hero.side === 'hero' && !hero.acted) {
+      hero.acted = true;
+      state.log.unshift(hero.name + ' waits, watching the swarm.');
+      afterHeroActs(hero);
+    }
+  } else if (id === 'undo' && ui.undo) {
+    const { hero, x, y } = ui.undo;
+    hero.x = x; hero.y = y; hero.px = x; hero.py = y; hero.moved = false;
+    ui.undo = null;
+    select(hero);
+    refreshIntents(state);
+    state.log.unshift(hero.name + ' steps back. Move undone.');
+  } else if (id === 'restart') restartMap();
+  else if (id === 'advance') advance();
+}
+
+function canvasPos(evt) {
+  const r = canvas.getBoundingClientRect();
+  return {
+    x: (evt.clientX - r.left) * (canvas.width / r.width),
+    y: (evt.clientY - r.top) * (canvas.height / r.height),
+  };
+}
+
+canvas.addEventListener('pointerdown', (evt) => {
+  unlockAudio();
+  const p = canvasPos(evt);
+  for (const b of ui.buttons) {
+    if (p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) {
+      handleButton(b.id);
+      return;
+    }
+  }
+  const tx = Math.floor((p.x - BOARD_X) / TILE);
+  const ty = Math.floor((p.y - BOARD_Y) / TILE);
+  if (tx >= 0 && tx < COLS && ty >= 0 && ty < ROWS) clickTile(tx, ty);
+});
+
+canvas.addEventListener('pointermove', (evt) => {
+  const p = canvasPos(evt);
+  const tx = Math.floor((p.x - BOARD_X) / TILE);
+  const ty = Math.floor((p.y - BOARD_Y) / TILE);
+  if (tx < 0 || tx >= COLS || ty < 0 || ty >= ROWS) { ui.path = null; return; }
+  ui.cursor = { x: tx, y: ty };
+  const sel = ui.selected;
+  ui.path = sel && ui.reach && ui.reach.has(tx + ',' + ty) ? ui.reach.get(tx + ',' + ty).path : null;
+  const hovered = unitAt(state, tx, ty);
+  if (sel && sel.side === 'hero' && !sel.acted && hovered && hovered.side === 'foe' && canHit(sel, hovered)) {
+    const opts = ui.abilityArmed && sel.ability.name === 'Sun Arrow' ? { ignoreCover: true, bonus: 2 }
+      : ui.abilityArmed && sel.ability.name === 'Sting Dash' ? { bonus: 4 } : {};
+    ui.forecast = forecast(state, sel, hovered, opts);
+    ui.forecastTarget = hovered;
+  } else if (!ui.abilityArmed) {
+    ui.forecast = null;
+    ui.forecastTarget = null;
+  }
+});
+
+window.addEventListener('keydown', (evt) => {
+  unlockAudio();
+  const k = evt.key.toLowerCase();
+  if (k === ' ') { evt.preventDefault(); endTurn(); }
+  else if (k === 'tab') {
+    evt.preventDefault();
+    const ready = heroesOf(state).filter((h) => !h.acted);
+    if (ready.length) {
+      const idx = ready.indexOf(ui.selected);
+      select(ready[(idx + 1) % ready.length]);
+      sfx.select();
+    }
+  } else if (k === '1') armAbility();
+  else if (k === 'w') handleButton('wait');
+  else if (k === 'u') handleButton('undo');
+  else if (k === 'm') { state.log.unshift(toggleMute() ? 'Sound off.' : 'Sound on.'); }
+  else if (k.startsWith('arrow')) {
+    evt.preventDefault();
+    const d = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] }[k];
+    ui.cursor = {
+      x: Math.max(0, Math.min(COLS - 1, ui.cursor.x + d[0])),
+      y: Math.max(0, Math.min(ROWS - 1, ui.cursor.y + d[1])),
+    };
+    const sel = ui.selected;
+    const hovered = unitAt(state, ui.cursor.x, ui.cursor.y);
+    if (sel && sel.side === 'hero' && hovered && hovered.side === 'foe' && canHit(sel, hovered)) {
+      ui.forecast = forecast(state, sel, hovered);
+      ui.forecastTarget = hovered;
+    }
+  } else if (k === 'enter') clickTile(ui.cursor.x, ui.cursor.y);
+});
+
+// ---- staged screenshot states: real battles, posed mid-action ----
+function stageShot(n) {
+  if (n === 1) {
+    // Cover: mid-battle on Dawn Meadow, Pippa selected with move range,
+    // attack frames and a live forecast against a wounded mite.
+    state.turn = 3;
+    const pos = { Bram: [4, 4], Pippa: [5, 5], Sora: [3, 2], Lumen: [3, 5], Tiko: [4, 6] };
+    for (const h of heroesOf(state)) { const p = pos[h.name]; h.x = h.px = p[0]; h.y = h.py = p[1]; }
+    const foes = foesOf(state);
+    const fpos = [[6, 5], [7, 3], [8, 5], [9, 2], [7, 6], [9, 6]];
+    foes.forEach((f, i) => { f.x = f.px = fpos[i][0]; f.y = f.py = fpos[i][1]; });
+    foes[0].hp = 9; foes[1].hp = 12;
+    heroesOf(state)[0].hp = 24;
+    state.pollen = 36; state.kills = 0;
+    refreshIntents(state);
+    const pippa = heroesOf(state).find((h) => h.name === 'Pippa');
+    select(pippa);
+    ui.forecast = forecast(state, pippa, foes[0]);
+    ui.forecastTarget = foes[0];
+    ui.cursor = { x: foes[0].x, y: foes[0].y };
+    state.log = [
+      'Sora hits Ember Mite for 8 from the sunpatch.',
+      'Bram holds the grove — Shieldwall ready.',
+      'Red threads show who each foe will strike.',
+      'Pippa can finish the wounded mite: forecast above.',
+    ];
+  } else if (n === 2) {
+    stageShot(1);
+    state.phase = 'enemy';
+    ui.banner = { title: 'ENEMY PHASE', sub: 'The ember swarm answers…' };
+    const foes = foesOf(state);
+    const bram = heroesOf(state).find((h) => h.name === 'Bram');
+    select(foes[1]);
+    const { cx, cy } = tileCenter(bram.x, bram.y);
+    ui.floaters.push({ text: '-5', x: cx, y: cy - 36, color: '#ff5d5d', age: 120, big: false });
+    const p2 = tileCenter(foes[0].x, foes[0].y);
+    ui.floaters.push({ text: 'MISS', x: p2.cx, y: p2.cy - 36, color: '#ffffff', age: 200, big: false });
+    burst(cx, cy, '#ffb703', 16);
+    state.log = [
+      'Ember Mite hits Bram for 5 — grove cover softened it.',
+      'Cinder Spitter misses Pippa at 78% to hit.',
+      'Smoke Wisp hunts Lumen, your weakest hero.',
+    ];
+  } else if (n === 3) {
+    mapIndex = 1;
+    state = newBattle(1, [26, 20, 18, 21, 22]);
+    state.turn = 4;
+    const pos = { Bram: [3, 4], Pippa: [3, 6], Sora: [2, 2], Lumen: [2, 5], Tiko: [6, 5] };
+    for (const h of heroesOf(state)) { const p = pos[h.name]; h.x = h.px = p[0]; h.y = h.py = p[1]; }
+    const foes = foesOf(state);
+    const fpos = [[8, 1], [8, 5], [9, 3], [7, 4], [8, 6], [9, 6], [10, 2]];
+    foes.forEach((f, i) => { f.x = f.px = fpos[i][0]; f.y = f.py = fpos[i][1]; });
+    foes[3].hp = 26;
+    state.pollen = 84;
+    refreshIntents(state);
+    const tiko = heroesOf(state).find((h) => h.name === 'Tiko');
+    select(tiko);
+    ui.abilityArmed = true;
+    ui.forecast = forecast(state, tiko, foes[3]);
+    ui.forecastTarget = foes[3];
+    ui.cursor = { x: foes[3].x, y: foes[3].y };
+    state.log = [
+      'Splash Croak armed: the pond squeezed them together.',
+      'Ash Brute intent: will strike Tiko.',
+      'Sora on the sunpatch: +2 ATK, +5 HIT.',
+    ];
+  } else if (n === 4) {
+    mapIndex = 2;
+    state = newBattle(2, [28, 21, 19, 20, 23]);
+    state.turn = 7;
+    state.pollen = 268;
+    for (const f of foesOf(state)) { f.alive = false; f.hp = 0; }
+    state.over = true; state.result = 'won'; state.phase = 'won';
+    ui.campaignWon = true;
+    ui.rank = 'S';
+    ui.totalTurns = 16;
+    const pos = { Bram: [4, 4], Pippa: [6, 4], Sora: [3, 3], Lumen: [5, 5], Tiko: [7, 5] };
+    for (const h of heroesOf(state)) { const p = pos[h.name]; h.x = h.px = p[0]; h.y = h.py = p[1]; }
+    select(heroesOf(state)[0]);
+    state.log = ['Kiln Queen falls! The garden blooms again.', 'Rank S — every hero standing.'];
+  }
+}
+
+const shotParam = new URLSearchParams(location.search).get('shot');
+if (shotParam) stageShot(Number(shotParam));
+else select(heroesOf(state)[0]);
+
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(50, now - last);
+  last = now;
+  // unit gliding along paths / toward tiles
+  for (const u of state.units) {
+    if (animating && animating.unit === u && animating.path) {
+      animating.t += dt / 90;
+      const path = animating.path;
+      const seg = Math.min(path.length - 2, Math.floor(animating.t));
+      const frac = Math.min(1, animating.t - seg);
+      if (seg >= 0 && path[seg + 1]) {
+        u.px = path[seg].x + (path[seg + 1].x - path[seg].x) * frac;
+        u.py = path[seg].y + (path[seg + 1].y - path[seg].y) * frac;
+      }
+      if (animating.t >= path.length - 1) { u.px = u.x; u.py = u.y; animating = null; }
+    } else {
+      u.px += (u.x - u.px) * Math.min(1, dt / 90);
+      u.py += (u.y - u.py) * Math.min(1, dt / 90);
+    }
+    if (u.flash > 0) u.flash = Math.max(0, u.flash - dt / 300);
+    if (u.lunge > 0) u.lunge = Math.max(0, u.lunge - dt / 260);
+  }
+  for (const f of ui.floaters) f.age += dt;
+  ui.floaters = ui.floaters.filter((f) => f.age < 1150);
+  for (const p of ui.particles) {
+    p.age += dt; p.x += p.vx; p.y += p.vy; p.vy += 0.05;
+  }
+  ui.particles = ui.particles.filter((p) => p.age < p.life);
+  if (state.phase === 'enemy' && !shotParam) {
+    enemyTimer -= dt;
+    if (enemyTimer <= 0) stepEnemy();
+  }
+  draw(ctx, state, ui, now);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+window.__sunpetal = { get state() { return state; }, ui, clickTile, endTurn, select, stageShot };
