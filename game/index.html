@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><circle cx=%2250%22 cy=%2250%22 r=%2240%22 fill=%22%23ffb703%22/></svg>">
+<title>Sunpetal Command — Turn-Based Tactics</title>
+<style>
+  html, body { margin: 0; padding: 0; background: #173f35; min-height: 100vh; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; font-family: "Trebuchet MS", Verdana, sans-serif; }
+  #game { width: min(1280px, 100vw); height: auto; display: block; box-shadow: 0 18px 60px rgba(0,0,0,0.45); }
+  p { color: #b7e4c7; margin: 10px 16px 18px; text-align: center; font-size: 14px; }
+  p b { color: #ffd166; }
+</style>
+</head>
+<body>
+<canvas id="game" width="1280" height="720"></canvas>
+<p><b>Sunpetal Command</b> — click a hero (blue = move range, red = attack range), hover a foe for the damage forecast, click to strike.
+Red threads telegraph enemy intent. Keys: <b>Tab</b> next hero · <b>1</b> ability · <b>W</b> wait · <b>U</b> undo move · <b>Space</b> end turn · <b>M</b> mute.
+Clear all 3 maps and defeat the Kiln Queen.</p>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
