@@ -3,12 +3,15 @@
 // lancer, moth archer, firefly medic, frog splashmage) fight the ember
 // swarm across three hand-built maps: an 11x8 grid where every special
 // tile is labeled on the board (GROVE +DEF, SUNPATCH +ATK, POND SLOW,
-// BLOOM HEAL). Oversized expressive units carry name+HP pills, every
-// strike is forecast before it lands (damage, hit chance, crit,
-// counter-blow, terrain reasons), every enemy telegraphs its intent
-// with a thick red thread and a "strikes <hero>" callout, hits land
-// with slash arcs and outlined damage numbers, and the panel tracks
-// the five-hero squad roster. The flame-maned Kiln Queen bosses map 3.
+// BLOOM HEAL — drawn only where the label fits whole). Oversized
+// expressive units carry name+HP pills, every strike is forecast
+// before it lands (damage, hit chance, crit, counter-blow, terrain
+// reasons), and FLANK rewards sandwiching a foe between two heroes
+// (+3 DMG, +10 HIT, gold pincer chevrons on the board). Every enemy
+// telegraphs its intent with a red thread and a merged
+// "strikes <hero> ×N" callout, hits land with slash arcs and outlined
+// damage numbers, and the panel tracks the five-hero squad roster.
+// The flame-maned Kiln Queen bosses map 3.
 // The program hands the static game in: it copies game/
 // and screenshots/ to /output and writes /output/dossier.json with the
 // vendored make.fun library, after the authored self-check below proves
@@ -75,7 +78,7 @@ function sunpetalSelfCheck(): string {
     ['slash fx', render.includes('drawFx') && main.includes('ui.slashes.push')],
     ['splash rings', render.includes('ui.rings') && main.includes('ui.rings.push')],
     ['squad roster', render.includes('YOUR SQUAD · 5 POLLINATORS')],
-    ['boss cover staging', main.includes("newBattle(2,") && main.includes('CRIT -18')],
+    ['boss cover staging', main.includes("newBattle(2,") && main.includes('CRIT -23')],
     ['victory tableau', render.includes('KILN QUEEN — DEFEATED')],
     // v3 readability pass: boss bar, range legend, cooldown state,
     // HP outcome bar and the S-rank medallion all read in one frame.
@@ -94,6 +97,17 @@ function sunpetalSelfCheck(): string {
     ['giant boss scale', render.includes('giant boss, big brutes')],
     ['headline forecast', render.includes('forecast numbers are the panel')],
     ['ready-only roster star', render.includes('only a big ★ when the ability is READY')],
+    // v5 flank + declutter pass: a real pincer rule in the forecast,
+    // merged intent callouts, labels that never truncate, forecast
+    // lines that shrink to fit, and a victory panel that reports.
+    ['flank rule', engine.includes('export function flankAlly') && engine.includes('FLANK +3 DMG')],
+    ['flank forecast line', render.includes('FLANK +3 DMG · +10 HIT')],
+    ['flank pincer chevrons', render.includes('drawFlankPincer')],
+    ['flank legend row', render.includes('= FLANK +3')],
+    ['merged intent callouts', render.includes('merged intent callouts')],
+    ['whole terrain labels', render.includes('only drawn where it fits WHOLE')],
+    ['forecast fitText', render.includes('function fitText')],
+    ['victory panel summary', render.includes('CAMPAIGN COMPLETE')],
   ];
   const failed = checks.filter(([, ok]) => !ok).map(([name]) => name);
   if (failed.length > 0) {
@@ -103,9 +117,10 @@ function sunpetalSelfCheck(): string {
   const shots = existsSync(join(here, 'screenshots'))
     ? readdirSync(join(here, 'screenshots')).filter((name) => /\.(png|jpe?g)$/i.test(name)).length
     : 0;
-  return 'Sunpetal Command v4: 5 heroes, 5 enemy kinds, 3 maps, cluster-labeled terrain, '
-    + 'giant Kiln Queen + boss HP bar, compact range legend, strike-only intent callouts, '
-    + 'slash fx, headline forecast with HP outcome bar, S-rank medallion, '
+  return 'Sunpetal Command v5: 5 heroes, 5 enemy kinds, 3 maps, whole cluster-labeled terrain, '
+    + 'giant Kiln Queen + boss HP bar, move/attack/flank legend, FLANK pincer (+3 DMG, +10 HIT) '
+    + 'in forecast + gold chevrons, merged strike-only intent callouts, slash fx, headline '
+    + 'forecast with HP outcome bar, S-rank medallion, '
     + shots + ' screenshots, ' + checks.length + '/' + checks.length + ' self-checks passed';
 }
 
