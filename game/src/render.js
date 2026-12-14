@@ -34,6 +34,15 @@ function text(ctx, str, x, y, size, color, align, weight) {
   ctx.fillText(str, x, y);
 }
 
+// v5: headline lines shrink to fit their box instead of clipping —
+// a forecast that loses its last digit to the panel edge is a lie.
+function fitText(ctx, str, x, y, size, maxW, color) {
+  ctx.font = '900 ' + size + 'px "Trebuchet MS", Verdana, sans-serif';
+  const w = ctx.measureText(str).width;
+  const fitted = w > maxW ? Math.max(12, size * maxW / w) : size;
+  text(ctx, str, x, y, fitted, color, 'left', 900);
+}
+
 export function tileCenter(x, y) {
   return { cx: BOARD_X + x * TILE + TILE / 2, cy: BOARD_Y + y * TILE + TILE / 2 };
 }
@@ -117,15 +126,43 @@ function drawTerrain(ctx, state, time) {
 // Terrain label pills: the rule of each special tile, written on the
 // tile itself so the plan is readable without opening any panel.
 const TERRAIN_LABEL = {
-  g: ['GROVE +DEF', '#d8f3dc', 'rgba(27,67,50,0.88)'],
-  s: ['SUNPATCH +ATK', '#7c4a03', 'rgba(255,214,102,0.92)'],
-  w: ['POND SLOW', '#ffffff', 'rgba(0,95,140,0.88)'],
-  f: ['BLOOM HEAL', '#7a1f3d', 'rgba(255,209,220,0.92)'],
+  g: ['GROVE +DEF', '#d8f3dc', 'rgba(27,67,50,0.96)'],
+  s: ['SUNPATCH +ATK', '#7c4a03', 'rgba(255,214,102,0.97)'],
+  w: ['POND SLOW', '#ffffff', 'rgba(0,95,140,0.96)'],
+  f: ['BLOOM HEAL', '#7a1f3d', 'rgba(255,209,220,0.97)'],
 };
 
-function drawTerrainLabels(ctx, state) {
+function drawTerrainLabels(ctx, state, ui) {
   // v4 declutter: ONE label per terrain cluster (first tile of a run),
   // bigger type — no more POND SLOW repeated on every pond tile.
+  // v5: a label is only drawn where it fits WHOLE — try six spots on
+  // its tile (bottom/top × center/left/right) and skip the label if a
+  // unit body, name pill, the legend or the boss bar would clip it.
+  // A missing label beats a truncated one ("BLOOM HEA" taught nothing).
+  const blockers = [
+    { x: BOARD_X + 8, y: BOARD_Y + 8, w: 168, h: 84 }, // range legend
+  ];
+  const queen = state.units.find((u) => u.kind === 'queen' && u.alive);
+  if (queen && !state.over) {
+    blockers.push({ x: BOARD_X + (COLS * TILE - 460) / 2, y: BOARD_Y + 8, w: 460, h: 46 });
+  }
+  if (ui && ui.banner) blockers.push({ x: 196, y: 96, w: 500, h: 62 });
+  for (const u of state.units) {
+    if (!u.alive) continue;
+    const { cx, cy } = tileCenter(u.x, u.y);
+    const boss = u.kind === 'queen';
+    const hw = boss ? 64 : u.kind === 'brute' ? 52 : 48;
+    blockers.push({ x: cx - hw, y: cy - (boss ? 118 : 66), w: hw * 2, h: boss ? 220 : 142 });
+    // keep labels out from under intent callouts too
+    if (u.side === 'foe' && u.intentTarget && u.intentTarget.alive
+        && (state.phase === 'player' || state.phase === 'enemy')) {
+      blockers.push({
+        x: cx - 82, y: cy - (boss ? 138 : u.kind === 'brute' ? 114 : 90), w: 164, h: 29,
+      });
+    }
+  }
+  const hits = (r) => blockers.some((b) =>
+    r.x < b.x + b.w && r.x + r.w > b.x && r.y < b.y + b.h && r.y + r.h > b.y);
   const seen = new Map();
   for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
     const ch = state.map.grid[y][x];
@@ -136,15 +173,26 @@ function drawTerrainLabels(ctx, state) {
     if (leftSame || upSame) continue;
     if (y === 0) continue; // top row sits under legend/boss bar — skip
     if ((seen.get(ch) || 0) >= 2) continue; // at most two labels per terrain type
-    seen.set(ch, (seen.get(ch) || 0) + 1);
     const px = BOARD_X + x * TILE, py = BOARD_Y + y * TILE;
     ctx.font = '900 12.5px "Trebuchet MS", Verdana, sans-serif';
     const pw = ctx.measureText(label[0]).width + 18;
-    const lx = Math.max(BOARD_X + 2, Math.min(px + TILE / 2 - pw / 2, BOARD_X + COLS * TILE - pw - 2));
+    const clampX = (lx) => Math.max(BOARD_X + 2, Math.min(lx, BOARD_X + COLS * TILE - pw - 2));
+    const spots = [
+      [clampX(px + TILE / 2 - pw / 2), py + TILE - 23],
+      [clampX(px + TILE / 2 - pw / 2), py + 2],
+      [clampX(px - pw + TILE - 2), py + TILE - 23],
+      [clampX(px + 2), py + TILE - 23],
+      [clampX(px - pw + TILE - 2), py + 2],
+      [clampX(px + 2), py + 2],
+    ];
+    const spot = spots.map(([lx, ly]) => ({ x: lx, y: ly, w: pw, h: 21 })).find((r) => !hits(r));
+    if (!spot) continue; // every spot clipped — skip, stay clean
+    seen.set(ch, (seen.get(ch) || 0) + 1);
+    blockers.push(spot);
     ctx.fillStyle = label[2];
-    roundRect(ctx, lx, py + TILE - 23, pw, 21, 10); ctx.fill();
+    roundRect(ctx, spot.x, spot.y, pw, 21, 10); ctx.fill();
     ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 1.6; ctx.stroke();
-    text(ctx, label[0], lx + pw / 2, py + TILE - 12, 12.5, label[1], 'center', 900);
+    text(ctx, label[0], spot.x + pw / 2, spot.y + 11, 12.5, label[1], 'center', 900);
   }
 }
 
@@ -153,15 +201,15 @@ function drawOverlays(ctx, state, ui) {
     for (const [key] of ui.reach) {
       const [x, y] = key.split(',').map(Number);
       const px = BOARD_X + x * TILE, py = BOARD_Y + y * TILE;
-      // v4: lighter blue wash, no core dots — terrain and units stay
-      // visible under the move range; border alone marks the zone.
-      ctx.fillStyle = 'rgba(0,119,255,0.26)';
+      // v5: still lighter blue wash — terrain, labels and units stay
+      // readable under the move range; the border alone marks the zone.
+      ctx.fillStyle = 'rgba(0,119,255,0.16)';
       ctx.fillRect(px + 2, py + 2, TILE - 4, TILE - 4);
-      ctx.strokeStyle = 'rgba(255,255,255,0.9)';
-      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+      ctx.lineWidth = 3;
       ctx.strokeRect(px + 3, py + 3, TILE - 6, TILE - 6);
-      ctx.strokeStyle = 'rgba(0,70,200,0.95)';
-      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = 'rgba(0,70,200,0.85)';
+      ctx.lineWidth = 2;
       ctx.strokeRect(px + 3, py + 3, TILE - 6, TILE - 6);
     }
   }
@@ -236,13 +284,41 @@ function drawOverlays(ctx, state, ui) {
   }
 }
 
-// v4 compact range legend: two bold rows only (blue/red); the ⚠ intent
-// callouts explain themselves. Smaller box, bigger type than v3.
+// v5 FLANK pincer: when the forecast carries the flank bonus, gold
+// chevrons squeeze the target from the attacker and the opposite ally
+// — the sandwich is visible on the board, not just in the panel.
+// Drawn AFTER the units so the chevrons ride over the big bodies.
+function drawFlankPincer(ctx, ui) {
+  if (ui.forecast && ui.forecast.flank && ui.forecastTarget && ui.selected) {
+    const t = tileCenter(ui.forecastTarget.x, ui.forecastTarget.y);
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 7;
+    ctx.beginPath(); ctx.arc(t.cx, t.cy + 2, 46, 0, 7); ctx.stroke();
+    ctx.strokeStyle = '#ffb703'; ctx.lineWidth = 4.5;
+    ctx.beginPath(); ctx.arc(t.cx, t.cy + 2, 46, 0, 7); ctx.stroke();
+    for (const src of [ui.selected, ui.forecast.flank]) {
+      const a = tileCenter(src.x, src.y);
+      const ang = Math.atan2(t.cy - a.cy, t.cx - a.cx);
+      // one big chevron on the seam between flanker and target
+      const px = (a.cx + t.cx) / 2, py = (a.cy + t.cy) / 2 + 2;
+      ctx.save();
+      ctx.translate(px, py); ctx.rotate(ang);
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 11; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.beginPath(); ctx.moveTo(-11, -16); ctx.lineTo(9, 0); ctx.lineTo(-11, 16); ctx.stroke();
+      ctx.strokeStyle = '#ffb703'; ctx.lineWidth = 6.5;
+      ctx.beginPath(); ctx.moveTo(-11, -16); ctx.lineTo(9, 0); ctx.lineTo(-11, 16); ctx.stroke();
+      ctx.restore();
+    }
+  }
+}
+
+// v4 compact range legend, v5 adds the FLANK row: three bold rows
+// (blue move / red attack / gold flank); the ⚠ intent callouts explain
+// themselves. Small box, big type.
 function drawRangeLegend(ctx, state, ui) {
   if (state.phase !== 'player' && state.phase !== 'enemy') return;
   const lx = BOARD_X + 8, ly = BOARD_Y + 8;
   ctx.fillStyle = 'rgba(23,63,53,0.94)';
-  roundRect(ctx, lx, ly, 150, 58, 14); ctx.fill();
+  roundRect(ctx, lx, ly, 168, 84, 14); ctx.fill();
   ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 2; ctx.stroke();
   ctx.fillStyle = 'rgba(0,119,255,0.95)';
   roundRect(ctx, lx + 10, ly + 7, 19, 19, 5); ctx.fill();
@@ -252,6 +328,11 @@ function drawRangeLegend(ctx, state, ui) {
   roundRect(ctx, lx + 10, ly + 32, 19, 19, 5); ctx.fill();
   ctx.strokeStyle = '#ffffff'; ctx.stroke();
   text(ctx, '= ATTACK', lx + 37, ly + 42, 15.5, '#ffffff', 'left', 900);
+  ctx.fillStyle = 'rgba(255,183,3,0.95)';
+  roundRect(ctx, lx + 10, ly + 57, 19, 19, 5); ctx.fill();
+  ctx.strokeStyle = '#ffffff'; ctx.stroke();
+  text(ctx, '⚔', lx + 19.5, ly + 67, 13, '#5a3200', 'center', 900);
+  text(ctx, '= FLANK +3', lx + 37, ly + 67, 15.5, '#ffd166', 'left', 900);
 }
 
 // v3 boss bar: while the Kiln Queen lives, her name + HP bar crown the
@@ -488,8 +569,12 @@ function unitScale(u) {
 }
 
 function drawUnits(ctx, state, ui, time) {
+  // v5: heroes draw in front of foes on the same row — a flanking
+  // hero's face must survive standing next to the giant Queen.
   const sorted = [...state.units].filter((u) => u.alive)
-    .sort((a, b) => (a.py - b.py) || ((a === ui.selected) - (b === ui.selected)));
+    .sort((a, b) => (a.py - b.py)
+      || ((a.side === 'hero') - (b.side === 'hero'))
+      || ((a === ui.selected) - (b === ui.selected)));
   // Pass 1: bodies (selected unit last). Pass 2 (below): name/HP pills
   // and intent callouts, so a big neighbour never buries a label.
   for (const u of sorted) {
@@ -513,6 +598,24 @@ function drawUnits(ctx, state, ui, time) {
       ctx.beginPath(); ctx.arc(cx, cy + 2, 36 * scale * 0.85, 0, 7); ctx.stroke();
     }
   }
+  // v5 merged intent callouts: foes striking the SAME hero share one
+  // callout ("⚠ strikes Bram ×3") carried by the topmost of them —
+  // every foe still draws its own red thread and target ring, but the
+  // board stops shouting the same name four times.
+  const calloutCarrier = new Map();
+  if (state.phase === 'player' || state.phase === 'enemy') {
+    for (const foe of foesOf(state)) {
+      if (!foe.intentTarget || !foe.intentTarget.alive) continue;
+      const key = foe.intentTarget.uid;
+      const prev = calloutCarrier.get(key);
+      if (!prev) calloutCarrier.set(key, { foe, count: 1 });
+      else {
+        prev.count++;
+        if (foe.py < prev.foe.py || (foe.py === prev.foe.py && foe.px < prev.foe.px)) prev.foe = foe;
+      }
+    }
+  }
+  const placedCallouts = [];
   for (const u of sorted) {
     const cx = BOARD_X + u.px * TILE + TILE / 2;
     const cy = BOARD_Y + u.py * TILE + TILE / 2;
@@ -538,13 +641,25 @@ function drawUnits(ctx, state, ui, time) {
     }
     // v4 intent callout: ONLY foes that will strike speak, in big type.
     // (v3's purple "» advancing" pills are gone — pure clutter.)
-    if (u.side === 'foe' && u.intentTarget && u.intentTarget.alive
-        && (state.phase === 'player' || state.phase === 'enemy')) {
-      const call = '⚠ strikes ' + u.intentTarget.name;
+    // v5: one merged callout per target hero, stacked clear of the rest.
+    const carrier = u.side === 'foe' && u.intentTarget
+      ? calloutCarrier.get(u.intentTarget.uid) : null;
+    if (carrier && carrier.foe === u) {
+      const call = '⚠ strikes ' + u.intentTarget.name
+        + (carrier.count > 1 ? ' ×' + carrier.count : '');
       ctx.font = '900 15.5px "Trebuchet MS", Verdana, sans-serif';
       const iw = ctx.measureText(call).width + 24;
       const ix = Math.max(BOARD_X + 2, Math.min(cx - iw / 2, BOARD_X + COLS * TILE - iw - 2));
-      const iy = cy - (boss ? 138 : u.kind === 'brute' ? 114 : 90);
+      let iy = cy - (boss ? 138 : u.kind === 'brute' ? 114 : 90);
+      // stack upward until this callout clears the ones already placed
+      for (let guard = 0; guard < 6; guard++) {
+        const clash = placedCallouts.find((r) =>
+          ix < r.x + r.w && ix + iw > r.x && iy < r.y + r.h && iy + 29 > r.y);
+        if (!clash) break;
+        iy = clash.y - 33;
+      }
+      iy = Math.max(BOARD_Y + 2, iy);
+      placedCallouts.push({ x: ix, y: iy, w: iw, h: 29 });
       const callBg = 'rgba(157,44,44,0.97)';
       ctx.fillStyle = callBg;
       roundRect(ctx, ix, iy, iw, 29, 14); ctx.fill();
@@ -616,7 +731,7 @@ function drawPanel(ctx, state, ui) {
   roundRect(ctx, PANEL_X, 92, PANEL_W, 608, 16); ctx.fill();
   ctx.strokeStyle = '#d9c9a3'; ctx.lineWidth = 2; ctx.stroke();
   const x = PANEL_X + 18;
-  let y = 112;
+  let y = 108;
   text(ctx, 'OBJECTIVE', x, y, 13, '#8a6d3b', 'left', 900);
   text(ctx, state.map.objective, x, y + 22, 18.5, INK, 'left', 900);
   y += 42;
@@ -652,7 +767,7 @@ function drawPanel(ctx, state, ui) {
   y += 82;
   // Turn order strip: heroes act, then the swarm answers.
   text(ctx, 'TURN ORDER — YOU FIRST, THEN THE SWARM', x, y, 13, '#8a6d3b', 'left', 900);
-  y += 25;
+  y += 23;
   const order = [...heroesOf(state), ...foesOf(state)];
   order.slice(0, 11).forEach((u, i) => {
     const cx = x + 16 + i * 31;
@@ -666,12 +781,12 @@ function drawPanel(ctx, state, ui) {
       ctx.beginPath(); ctx.moveTo(cx - 9, y + 9); ctx.lineTo(cx + 9, y - 9); ctx.stroke();
     }
   });
-  y += 28;
+  y += 24;
 
   const sel = ui.selected;
   if (sel) {
     ctx.fillStyle = sel.side === 'hero' ? '#eafaf1' : '#fff0e6';
-    roundRect(ctx, x - 6, y - 16, PANEL_W - 24, 104, 12); ctx.fill();
+    roundRect(ctx, x - 6, y - 16, PANEL_W - 24, 100, 12); ctx.fill();
     drawUnitBody(ctx, sel, x + 36, y + 32, sel.kind === 'queen' ? 0.7 : 0.95, 0);
     text(ctx, sel.title === sel.name ? sel.name : sel.name + ' · ' + sel.title, x + 78, y, 20, INK, 'left', 900);
     text(ctx, 'HP ' + sel.hp + '/' + sel.maxHp + '   ATK ' + sel.atk + '   DEF ' + sel.def + (sel.shield ? '+' + sel.shield : ''), x + 78, y + 25, 16.5, INK, 'left', 900);
@@ -686,7 +801,7 @@ function drawPanel(ctx, state, ui) {
       const pips = '●'.repeat(Math.max(0, total - sel.cooldown)) + '○'.repeat(Math.min(total, sel.cooldown));
       text(ctx, '[1] ★ ' + sel.ability.name + '  ' + pips + (sel.cooldown ? ' in ' + sel.cooldown : ready ? ' READY' : ''), x + 78, y + 74, 16, ready ? '#1b7a43' : '#8a6d3b', 'left', 900);
     }
-    y += 104;
+    y += 100;
   }
 
   // Forecast box — the heart of the game: know the blow before you commit.
@@ -695,35 +810,54 @@ function drawPanel(ctx, state, ui) {
     // v3: forecast is the hero panel — bigger type, gold frame, and an
     // HP outcome bar showing exactly where the target's HP lands.
     ctx.fillStyle = '#1b2a24';
-    roundRect(ctx, x - 6, y - 14, PANEL_W - 24, 108, 12); ctx.fill();
+    roundRect(ctx, x - 6, y - 14, PANEL_W - 24, 120, 12); ctx.fill();
     ctx.strokeStyle = '#ffb703'; ctx.lineWidth = 2.5; ctx.stroke();
     // v4: forecast numbers are the panel's headline — 20px, no fine print.
-    text(ctx, '⚔ FORECAST  ' + sel.name + ' → ' + t.name, x + 10, y + 2, 17, '#ffd166', 'left', 900);
-    text(ctx, f.dmg + ' DMG · ' + f.hit + '% HIT · ' + f.crit + '% CRIT (' + f.critDmg + ')' + (f.lethal ? ' LETHAL!' : ''), x + 10, y + 32, 20, f.lethal ? '#ffd166' : '#ffffff', 'left', 900);
+    fitText(ctx, '⚔ FORECAST  ' + sel.name + ' → ' + t.name, x + 10, y + 2, 17, PANEL_W - 44, '#ffd166');
+    fitText(ctx, f.dmg + ' DMG · ' + f.hit + '% HIT · ' + f.crit + '% CRIT (' + f.critDmg + ')' + (f.lethal ? ' LETHAL!' : ''), x + 10, y + 30, 20, PANEL_W - 44, f.lethal ? '#ffd166' : '#ffffff');
+    // v5 FLANK line: gold when the pincer is on, a quiet hint when it
+    // is not — the bonus is never a surprise either way.
+    if (f.flank) {
+      fitText(ctx, '⚔ FLANK +3 DMG · +10 HIT — ' + f.flank.name + ' opposite!', x + 10, y + 55, 15.5, PANEL_W - 44, '#ffd166');
+    } else {
+      text(ctx, 'No flank — ally opposite the foe = +3 DMG', x + 10, y + 55, 14.5, '#9db8a8', 'left', 700);
+    }
     const after = Math.max(0, t.hp - f.dmg);
-    text(ctx, t.name + ' HP ' + t.hp + ' → ' + after, x + 10, y + 58, 16, '#ffb3ab', 'left', 900);
+    text(ctx, t.name + ' HP ' + t.hp + ' → ' + after, x + 10, y + 79, 16, '#ffb3ab', 'left', 900);
     const barX = x + 186, barW = PANEL_W - 24 - 186 - 18;
     ctx.fillStyle = 'rgba(255,255,255,0.2)';
-    roundRect(ctx, barX, y + 50, barW, 15, 7.5); ctx.fill();
+    roundRect(ctx, barX, y + 71, barW, 15, 7.5); ctx.fill();
     ctx.fillStyle = '#ef476f';
-    if (after > 0) { roundRect(ctx, barX, y + 50, barW * after / t.maxHp, 15, 7.5); ctx.fill(); }
+    if (after > 0) { roundRect(ctx, barX, y + 71, barW * after / t.maxHp, 15, 7.5); ctx.fill(); }
     ctx.fillStyle = 'rgba(255,209,102,0.9)';
     const lostW = barW * Math.min(f.dmg, t.hp) / t.maxHp;
-    if (lostW > 0) { roundRect(ctx, barX + barW * after / t.maxHp, y + 50, lostW, 15, 7.5); ctx.fill(); }
-    text(ctx, f.counter ? '↩ Counter: ' + f.counter.dmg + ' dmg · ' + f.counter.hit + '% hit' : '✓ No counter — out of ' + t.name + '\'s range', x + 10, y + 84, 16, '#b7e4c7', 'left', 900);
-    y += 116;
+    if (lostW > 0) { roundRect(ctx, barX + barW * after / t.maxHp, y + 71, lostW, 15, 7.5); ctx.fill(); }
+    text(ctx, f.counter ? '↩ Counter: ' + f.counter.dmg + ' dmg · ' + f.counter.hit + '% hit' + (f.counter.flank ? ' (flanked!)' : '') : '✓ No counter — out of ' + t.name + '\'s range', x + 10, y + 100, 16, '#b7e4c7', 'left', 900);
+    y += 128;
+  } else if (ui.campaignWon) {
+    // v5 victory panel: the campaign summary replaces HOW TO PLAY —
+    // the final frame reports the result instead of re-teaching rules.
+    ctx.fillStyle = '#1b2a24';
+    roundRect(ctx, x - 6, y - 14, PANEL_W - 24, 120, 12); ctx.fill();
+    ctx.strokeStyle = '#ffb703'; ctx.lineWidth = 2.5; ctx.stroke();
+    text(ctx, '★ CAMPAIGN COMPLETE', x + 10, y + 4, 17, '#ffd166', 'left', 900);
+    fitText(ctx, 'RANK ' + (ui.rank || 'S') + ' · Pollen ' + state.pollen + ' · ' + ui.totalTurns + ' turns', x + 10, y + 34, 20, PANEL_W - 44, '#ffffff');
+    text(ctx, 'Kiln Queen defeated · 5/5 heroes standing', x + 10, y + 62, 15.5, '#b7e4c7', 'left', 900);
+    text(ctx, '3 maps cleared — the garden blooms again.', x + 10, y + 86, 14.5, '#9db8a8', 'left', 700);
+    y += 128;
   } else {
     ctx.fillStyle = '#f3ead2';
-    roundRect(ctx, x - 6, y - 14, PANEL_W - 24, 108, 12); ctx.fill();
+    roundRect(ctx, x - 6, y - 14, PANEL_W - 24, 120, 12); ctx.fill();
     text(ctx, 'HOW TO PLAY', x + 10, y + 2, 15, '#8a6d3b', 'left', 900);
     const lines = [
       'Click a hero: blue = move, red = attack.',
       'Hover a foe for the forecast, click to strike.',
+      '⚔ FLANK: ally opposite a foe = +3 DMG, +10 HIT.',
       '⚠ callouts show who each foe will strike.',
       'Tab next · 1 ability · Space end turn.',
     ];
-    lines.forEach((ln, i) => text(ctx, ln, x + 10, y + 28 + i * 20, 14.5, INK, 'left', 700));
-    y += 116;
+    lines.forEach((ln, i) => text(ctx, ln, x + 10, y + 26 + i * 19, 14.5, INK, 'left', 700));
+    y += 128;
   }
 
   // Buttons (label auto-fits so nothing is ever clipped)
@@ -739,14 +873,23 @@ function drawPanel(ctx, state, ui) {
     if (enabled) ui.buttons.push({ id, x: bx, y: by, w, h: 40 });
   };
   const canAct = state.phase === 'player' && !state.over;
-  mkBtn('ability', ui.abilityArmed ? '★ ARMED — pick target' : sel && sel.ability ? '★ ' + sel.ability.name : '★ Ability', x - 6, y, bw, ui.abilityArmed ? '#b02318' : '#7b5ea7', canAct && sel && sel.side === 'hero' && !sel.acted && sel.cooldown === 0);
-  mkBtn('wait', 'Wait (W)', x - 6 + bw + 8, y, bw, '#43655a', canAct && sel && sel.side === 'hero' && !sel.acted);
-  y += 48;
-  mkBtn('endturn', state.phase === 'enemy' ? 'SWARM MOVING…' : '▶ END TURN  (Space)', x - 6, y, PANEL_W - 24, '#d62828', canAct);
-  y += 48;
-  mkBtn('undo', '↩ Undo move', x - 6, y, bw, '#0077b6', canAct && !!ui.undo);
-  mkBtn('restart', '↻ Restart map', x - 6 + bw + 8, y, bw, '#8a6d3b', true);
-  y += 50;
+  if (state.over) {
+    // v5: a finished map shows ONE big way forward, not four dead
+    // buttons. (The board's own advance button stays too.)
+    mkBtn('advance', ui.campaignWon ? '▶ PLAY AGAIN' : state.result === 'won' ? '▶ NEXT MAP' : '↻ RETRY MAP', x - 6, y, PANEL_W - 24, '#d62828', true);
+    y += 46;
+    mkBtn('restart', '↻ Restart map', x - 6, y, PANEL_W - 24, '#8a6d3b', true);
+    y += 94;
+  } else {
+    mkBtn('ability', ui.abilityArmed ? '★ ARMED — pick target' : sel && sel.ability ? '★ ' + sel.ability.name : '★ Ability', x - 6, y, bw, ui.abilityArmed ? '#b02318' : '#7b5ea7', canAct && sel && sel.side === 'hero' && !sel.acted && sel.cooldown === 0);
+    mkBtn('wait', 'Wait (W)', x - 6 + bw + 8, y, bw, '#43655a', canAct && sel && sel.side === 'hero' && !sel.acted);
+    y += 46;
+    mkBtn('endturn', state.phase === 'enemy' ? 'SWARM MOVING…' : '▶ END TURN  (Space)', x - 6, y, PANEL_W - 24, '#d62828', canAct);
+    y += 46;
+    mkBtn('undo', '↩ Undo move', x - 6, y, bw, '#0077b6', canAct && !!ui.undo);
+    mkBtn('restart', '↻ Restart map', x - 6 + bw + 8, y, bw, '#8a6d3b', true);
+    y += 48;
+  }
 
   text(ctx, 'BATTLE LOG', x, y, 13, '#8a6d3b', 'left', 900);
   y += 19;
@@ -865,7 +1008,7 @@ function drawEndScreen(ctx, state, ui) {
   const won = ui.campaignWon || state.result === 'won';
   // v3: lighter dawn overlay + sunburst so victory glows instead of
   // muddying the board; defeat stays somber.
-  ctx.fillStyle = won ? 'rgba(23,63,53,0.66)' : 'rgba(40,26,26,0.82)';
+  ctx.fillStyle = won ? 'rgba(23,63,53,0.76)' : 'rgba(40,26,26,0.82)';
   ctx.fillRect(0, 80, 880, 640);
   if (won) {
     ctx.save();
@@ -942,9 +1085,11 @@ export function draw(ctx, state, ui, time) {
   ctx.fillStyle = '#5d8a66';
   roundRect(ctx, BOARD_X - 8, BOARD_Y - 8, COLS * TILE + 16, ROWS * TILE + 16, 14); ctx.fill();
   drawTerrain(ctx, state, time);
-  drawTerrainLabels(ctx, state);
   drawOverlays(ctx, state, ui);
+  // v5: labels ride over the move/attack washes so they stay legible.
+  drawTerrainLabels(ctx, state, ui);
   drawUnits(ctx, state, ui, time);
+  drawFlankPincer(ctx, ui);
   drawRangeLegend(ctx, state, ui);
   drawBossBar(ctx, state);
   drawPanel(ctx, state, ui);

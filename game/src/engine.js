@@ -102,32 +102,59 @@ export function canHit(attacker, defender) {
   return d >= attacker.range[0] && d <= attacker.range[1];
 }
 
+// v5 FLANK: when an ally of the attacker stands on the tile directly
+// opposite the defender (the defender is sandwiched between them), the
+// strike gains +3 DMG and +10 HIT. One rule, both sides — the swarm
+// flanks you right back, and the forecast says so before you commit.
+export function flankAlly(state, attacker, defender) {
+  const dx = defender.x - attacker.x, dy = defender.y - attacker.y;
+  if (dx === 0 && dy === 0) return null;
+  const ox = Math.abs(dx) >= Math.abs(dy) ? defender.x + Math.sign(dx) : defender.x;
+  const oy = Math.abs(dx) >= Math.abs(dy) ? defender.y : defender.y + Math.sign(dy);
+  const ally = unitAt(state, ox, oy);
+  return ally && ally.side === attacker.side && ally.uid !== attacker.uid ? ally : null;
+}
+
 // The forecast: damage, hit chance, crit chance, and the counter-blow the
-// defender would answer with. Terrain on both tiles is folded in, and the
-// reasons are spelled out so a miss never feels arbitrary.
+// defender would answer with. Terrain on both tiles and any FLANK are
+// folded in, and the reasons are spelled out so a miss never feels
+// arbitrary. strike() resolves through this same function, so the
+// numbers shown are the numbers rolled.
 export function forecast(state, attacker, defender, opts) {
   const o = opts || {};
   const aTerr = terrainAt(state.map, attacker.x, attacker.y);
   const dTerr = terrainAt(state.map, defender.x, defender.y);
   const cover = o.ignoreCover ? 0 : dTerr.cover;
-  const dmg = Math.max(1, attacker.atk + aTerr.atk + (o.bonus || 0) - defender.def - defender.shield - cover);
-  const hit = Math.max(35, Math.min(100, attacker.hit + aTerr.hit - (o.ignoreCover ? 0 : cover * 4)));
+  const flank = flankAlly(state, attacker, defender);
+  const dmg = Math.max(1, attacker.atk + aTerr.atk + (o.bonus || 0) + (flank ? 3 : 0)
+    - defender.def - defender.shield - cover);
+  const hit = Math.max(35, Math.min(100,
+    attacker.hit + aTerr.hit + (flank ? 10 : 0) - (o.ignoreCover ? 0 : cover * 4)));
   const critDmg = Math.round(dmg * 1.5);
   let counter = null;
   if (defender.alive && canHit(defender, attacker) && !o.noCounter) {
     const cTerr = terrainAt(state.map, defender.x, defender.y);
     const aCover = aTerr.cover;
+    const cFlank = flankAlly(state, defender, attacker);
     counter = {
-      dmg: Math.max(1, defender.atk + cTerr.atk - attacker.def - attacker.shield - aCover),
-      hit: Math.max(35, Math.min(100, defender.hit + cTerr.hit - aCover * 4)),
+      dmg: Math.max(1, defender.atk + cTerr.atk + (cFlank ? 3 : 0)
+        - attacker.def - attacker.shield - aCover),
+      hit: Math.max(35, Math.min(100,
+        defender.hit + cTerr.hit + (cFlank ? 10 : 0) - aCover * 4)),
+      flank: cFlank ? cFlank.name : null,
     };
   }
   const reasons = [];
+  if (flank) reasons.push('FLANK +3 DMG (ally opposite)');
   if (aTerr.atk) reasons.push(aTerr.name + ' +' + aTerr.atk + ' ATK');
   if (cover) reasons.push(dTerr.name + ' cover +' + cover + ' DEF');
   if (aTerr.hit) reasons.push(aTerr.name + ' ' + (aTerr.hit > 0 ? '+' : '') + aTerr.hit + ' HIT');
   if (defender.shield) reasons.push('Shieldwall +' + defender.shield + ' DEF');
-  return { dmg, hit, crit: attacker.crit, critDmg, counter, reasons, lethal: dmg >= defender.hp };
+  return {
+    dmg, hit, crit: attacker.crit, critDmg, counter, reasons,
+    flank: flank ? { name: flank.name, x: flank.x, y: flank.y } : null,
+    lethal: dmg >= defender.hp,
+  };
 }
 
 function strike(state, attacker, defender, opts, events) {
@@ -145,7 +172,8 @@ function strike(state, attacker, defender, opts, events) {
   defender.hp -= dmg;
   defender.flash = 1;
   events.push({ type: crit ? 'crit' : 'hit', unit: defender, text: (crit ? 'CRIT ' : '') + '-' + dmg });
-  state.log.unshift(attacker.name + ' hits ' + defender.name + ' for ' + dmg + (crit ? ' (critical!)' : '') + '.');
+  state.log.unshift(attacker.name + ' hits ' + defender.name + ' for ' + dmg
+    + (crit ? ' (critical!)' : '') + (f.flank ? ' — FLANK with ' + f.flank.name + '!' : '') + '.');
   if (defender.hp <= 0) {
     defender.hp = 0;
     defender.alive = false;

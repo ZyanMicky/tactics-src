@@ -398,13 +398,15 @@ window.addEventListener('keydown', (evt) => {
 function stageShot(n) {
   if (n === 1) {
     // Cover: the real boss encounter on map 3, mid-battle. Pippa has just
-    // crit the Kiln Queen with Sting Dash (slash + CRIT -18 still on
-    // screen); her forecast for the follow-up, every foe's intent
-    // callout and the labeled terrain all read in one frame.
+    // crit the Kiln Queen with Sting Dash from a sunpatch while Bram
+    // flanks her from the opposite tile (slash + CRIT -23 still on
+    // screen, gold pincer chevrons squeezing the Queen); her forecast
+    // for the follow-up, every foe's intent callout and the labeled
+    // terrain all read in one frame.
     mapIndex = 2;
     state = newBattle(2, [26, 20, 18, 21, 22]);
     state.turn = 5;
-    const pos = { Bram: [3, 4], Pippa: [5, 3], Sora: [2, 2], Lumen: [1, 6], Tiko: [5, 6] };
+    const pos = { Bram: [7, 3], Pippa: [5, 3], Sora: [2, 2], Lumen: [1, 6], Tiko: [5, 6] };
     const hp = { Bram: 24, Pippa: 19, Sora: 17, Lumen: 21, Tiko: 22 };
     for (const h of heroesOf(state)) {
       const p = pos[h.name]; h.x = h.px = p[0]; h.y = h.py = p[1]; h.hp = hp[h.name];
@@ -412,9 +414,9 @@ function stageShot(n) {
     const byKind = (kind, nth) => state.units.filter((u) => u.kind === kind)[nth || 0];
     const queen = byKind('queen');
     const court = [
-      [queen, 6, 3, 28], [byKind('brute', 1), 8, 4, 26],
+      [queen, 6, 3, 23], [byKind('brute', 1), 9, 4, 26],
       [byKind('spitter', 1), 9, 1, 14], [byKind('wisp', 1), 9, 6, 13],
-      [byKind('mite'), 9, 3, 9],
+      [byKind('mite'), 10, 3, 9],
     ];
     for (const f of foesOf(state)) { f.alive = false; f.hp = 0; }
     for (const [f, x, y, fhp] of court) { f.alive = true; f.x = f.px = x; f.y = f.py = y; f.hp = fhp; }
@@ -428,7 +430,7 @@ function stageShot(n) {
     ui.cursor = { x: queen.x, y: queen.y };
     const qc = tileCenter(queen.x, queen.y);
     ui.slashes.push({ x: qc.cx, y: qc.cy - 6, age: 110, big: true, rot: -0.65 });
-    ui.floaters.push({ text: 'CRIT -18', x: qc.cx + 96, y: qc.cy - 148, color: '#ffd166', age: 60, big: true });
+    ui.floaters.push({ text: 'CRIT -23', x: qc.cx + 132, y: qc.cy - 164, color: '#ffd166', age: 60, big: true });
     burst(qc.cx, qc.cy, '#ffb703', 22);
     // v3 staging: varied ability cooldowns (★ ready vs numbered discs in
     // the roster), Bram's Shieldwall ring up, and Pippa's blue move-range
@@ -438,7 +440,7 @@ function stageShot(n) {
     heroesOf(state).find((h) => h.name === 'Bram').shield = 4;
     ui.path = [{ x: 5, y: 3 }, { x: 4, y: 3 }, { x: 4, y: 2 }];
     state.log = [
-      'Pippa crits the Kiln Queen for 18 — Sting Dash!',
+      'Pippa crits the Kiln Queen for 23 — FLANK with Bram!',
       'Forecast: the follow-up sting, counter included.',
       'Red callouts: who each foe will strike next.',
     ];
@@ -462,7 +464,7 @@ function stageShot(n) {
     ui.slashes.push({ x: cx - 8, y: cy - 20, age: 130, big: false, rot: 0.55 });
     ui.floaters.push({ text: '-5', x: cx + 34, y: cy - 62, color: '#ff5d5d', age: 80, big: true });
     const p2 = tileCenter(foes[0].x, foes[0].y);
-    ui.floaters.push({ text: 'MISS', x: p2.cx + 58, y: p2.cy - 72, color: '#ffffff', age: 120, big: false });
+    ui.floaters.push({ text: 'MISS', x: p2.cx + 96, y: p2.cy - 118, color: '#ffffff', age: 120, big: false });
     burst(cx, cy, '#ffb703', 18);
     // v3: cooldown discs + Bram's shield ring visible under fire
     const cd2 = { Bram: 1, Pippa: 0, Sora: 2, Lumen: 0, Tiko: 3 };
