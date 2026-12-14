@@ -49,13 +49,21 @@ function select(unit) {
   if (unit) ui.cursor = { x: unit.x, y: unit.y };
 }
 
+// v3: seeded particle bursts — same blow, same sparks, every run.
+// (Deterministic staging: screenshots and replays match frame for frame.)
+let burstSeed = 1234567;
+function burstRand() {
+  burstSeed = (burstSeed * 1103515245 + 12345) % 2147483648;
+  return burstSeed / 2147483648;
+}
 function burst(x, y, color, n) {
+  burstSeed = 987654321 + Math.round(x * 31 + y * 17 + (n || 14) * 131);
   for (let i = 0; i < (n || 14); i++) {
-    const a = Math.random() * Math.PI * 2;
-    const sp = 0.6 + Math.random() * 2.2;
+    const a = burstRand() * Math.PI * 2;
+    const sp = 0.6 + burstRand() * 2.2;
     ui.particles.push({
       x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 1,
-      r: 2 + Math.random() * 3.5, color, age: 0, life: 550 + Math.random() * 450,
+      r: 2 + burstRand() * 3.5, color, age: 0, life: 550 + burstRand() * 450,
     });
   }
 }
@@ -67,7 +75,7 @@ function showEvents(events) {
     ui.floaters.push({ text: e.text, x: cx, y: cy - 52, color, age: 0, big: e.type === 'crit' || e.type === 'fall' });
     if (e.type === 'hit' || e.type === 'crit') {
       // Slash arc across the victim: every landed blow reads dramatically.
-      ui.slashes.push({ x: cx, y: cy - 4, age: 0, big: e.type === 'crit', rot: -0.7 + Math.random() * 0.5 });
+      ui.slashes.push({ x: cx, y: cy - 4, age: 0, big: e.type === 'crit', rot: -0.7 + ((e.unit.uid * 37) % 10) * 0.05 });
       burst(cx, cy, '#ffb703', e.type === 'crit' ? 26 : 16);
       sfx[e.type === 'crit' ? 'crit' : 'hit']();
     }
@@ -420,8 +428,15 @@ function stageShot(n) {
     ui.cursor = { x: queen.x, y: queen.y };
     const qc = tileCenter(queen.x, queen.y);
     ui.slashes.push({ x: qc.cx, y: qc.cy - 6, age: 110, big: true, rot: -0.65 });
-    ui.floaters.push({ text: 'CRIT -18', x: qc.cx + 88, y: qc.cy - 142, color: '#ffd166', age: 60, big: true });
+    ui.floaters.push({ text: 'CRIT -18', x: qc.cx + 96, y: qc.cy - 148, color: '#ffd166', age: 60, big: true });
     burst(qc.cx, qc.cy, '#ffb703', 22);
+    // v3 staging: varied ability cooldowns (★ ready vs numbered discs in
+    // the roster), Bram's Shieldwall ring up, and Pippa's blue move-range
+    // + retreat path previewed so blue/red/⚠ all read in the cover frame.
+    const cd = { Bram: 2, Pippa: 0, Sora: 0, Lumen: 1, Tiko: 0 };
+    for (const h of heroesOf(state)) h.cooldown = cd[h.name] || 0;
+    heroesOf(state).find((h) => h.name === 'Bram').shield = 4;
+    ui.path = [{ x: 5, y: 3 }, { x: 4, y: 3 }, { x: 4, y: 2 }];
     state.log = [
       'Pippa crits the Kiln Queen for 18 — Sting Dash!',
       'Forecast: the follow-up sting, counter included.',
@@ -449,6 +464,10 @@ function stageShot(n) {
     const p2 = tileCenter(foes[0].x, foes[0].y);
     ui.floaters.push({ text: 'MISS', x: p2.cx + 58, y: p2.cy - 72, color: '#ffffff', age: 120, big: false });
     burst(cx, cy, '#ffb703', 18);
+    // v3: cooldown discs + Bram's shield ring visible under fire
+    const cd2 = { Bram: 1, Pippa: 0, Sora: 2, Lumen: 0, Tiko: 3 };
+    for (const h of heroesOf(state)) h.cooldown = cd2[h.name] || 0;
+    bram.shield = 4;
     state.log = [
       'Ember Mite hits Bram for 5 — grove cover softened it.',
       'Cinder Spitter misses Pippa at 78% to hit.',
@@ -474,7 +493,12 @@ function stageShot(n) {
     ui.cursor = { x: foes[3].x, y: foes[3].y };
     // Splash Croak just landed on the brute and the mite beside it.
     const bc = tileCenter(foes[3].x, foes[3].y);
-    ui.rings.push({ x: bc.cx, y: bc.cy, age: 180, color: '#48cae4' });
+    ui.rings.push({ x: bc.cx, y: bc.cy, age: 300, color: '#48cae4' });
+    ui.rings.push({ x: bc.cx, y: bc.cy, age: 120, color: '#caf0f8' });
+    // v3: Tiko's Splash Croak just spent (cooldown 3 disc), others varied
+    const cd3 = { Bram: 0, Pippa: 1, Sora: 0, Lumen: 2, Tiko: 3 };
+    for (const h of heroesOf(state)) h.cooldown = cd3[h.name] || 0;
+    tiko.cooldown = 0; // forecast panel shows READY for the armed croak
     ui.floaters.push({ text: 'SPLASH -6', x: bc.cx - 88, y: bc.cy - 124, color: '#caf0f8', age: 60, big: true });
     const mc = tileCenter(foes[4].x, foes[4].y);
     ui.floaters.push({ text: '-6', x: mc.cx + 66, y: mc.cy + 2, color: '#ff5d5d', age: 90, big: false });

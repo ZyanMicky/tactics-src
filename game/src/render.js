@@ -127,8 +127,9 @@ function drawTerrainLabels(ctx, state) {
     if (!label) continue;
     const px = BOARD_X + x * TILE, py = BOARD_Y + y * TILE;
     ctx.fillStyle = label[2];
-    roundRect(ctx, px - 4, py + TILE - 19, TILE + 8, 16, 8); ctx.fill();
-    text(ctx, label[0], px + TILE / 2, py + TILE - 10.5, 10, label[1], 'center', 900);
+    roundRect(ctx, px - 5, py + TILE - 20, TILE + 10, 18, 9); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1; ctx.stroke();
+    text(ctx, label[0], px + TILE / 2, py + TILE - 10.5, 11, label[1], 'center', 900);
   }
 }
 
@@ -137,24 +138,42 @@ function drawOverlays(ctx, state, ui) {
     for (const [key] of ui.reach) {
       const [x, y] = key.split(',').map(Number);
       const px = BOARD_X + x * TILE, py = BOARD_Y + y * TILE;
-      ctx.fillStyle = 'rgba(0,150,199,0.20)';
+      // v3: move range must read at thumbnail size — saturated blue
+      // wash, thick border, white core dot on every reachable tile.
+      ctx.fillStyle = 'rgba(0,119,255,0.37)';
       ctx.fillRect(px + 2, py + 2, TILE - 4, TILE - 4);
-      ctx.strokeStyle = 'rgba(0,119,182,0.55)';
-      ctx.lineWidth = 1.5;
-      ctx.strokeRect(px + 2, py + 2, TILE - 4, TILE - 4);
-      ctx.fillStyle = 'rgba(255,255,255,0.9)';
-      ctx.beginPath(); ctx.arc(px + TILE / 2, py + TILE / 2, 3.5, 0, 7); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(px + 3, py + 3, TILE - 6, TILE - 6);
+      ctx.strokeStyle = 'rgba(0,70,200,0.95)';
+      ctx.lineWidth = 2.2;
+      ctx.strokeRect(px + 3, py + 3, TILE - 6, TILE - 6);
+      ctx.fillStyle = 'rgba(255,255,255,0.95)';
+      ctx.beginPath(); ctx.arc(px + TILE / 2, py + TILE / 2, 5, 0, 7); ctx.fill();
+      ctx.strokeStyle = 'rgba(0,70,200,0.9)'; ctx.lineWidth = 1.6; ctx.stroke();
     }
   }
   if (ui.attackTiles && ui.selected && !ui.selected.acted) {
     for (const t of ui.attackTiles) {
       const px = BOARD_X + t.x * TILE, py = BOARD_Y + t.y * TILE;
-      ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+      // v3: attack range gets a red wash + corner brackets, not just
+      // an outline, so "red = strike zone" is unmistakable.
+      ctx.fillStyle = 'rgba(230,30,40,0.34)';
+      ctx.fillRect(px + 2, py + 2, TILE - 4, TILE - 4);
+      ctx.strokeStyle = 'rgba(255,255,255,0.95)';
       ctx.lineWidth = 6;
       ctx.strokeRect(px + 4, py + 4, TILE - 8, TILE - 8);
-      ctx.strokeStyle = 'rgba(214,40,40,0.95)';
-      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = 'rgba(214,40,40,0.98)';
+      ctx.lineWidth = 4;
       ctx.strokeRect(px + 4, py + 4, TILE - 8, TILE - 8);
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+      for (const [ox, oy, dx, dy] of [[8, 8, 1, 1], [TILE - 8, 8, -1, 1], [8, TILE - 8, 1, -1], [TILE - 8, TILE - 8, -1, -1]]) {
+        ctx.beginPath();
+        ctx.moveTo(px + ox + dx * 14, py + oy);
+        ctx.lineTo(px + ox, py + oy);
+        ctx.lineTo(px + ox, py + oy + dy * 14);
+        ctx.stroke();
+      }
     }
   }
   if (ui.path && ui.path.length > 1) {
@@ -187,7 +206,7 @@ function drawOverlays(ctx, state, ui) {
       ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 8;
       ctx.setLineDash([11, 8]);
       ctx.beginPath(); ctx.moveTo(a.cx, a.cy - 6); ctx.lineTo(tx, ty - 6); ctx.stroke();
-      ctx.strokeStyle = 'rgba(214,40,40,0.92)'; ctx.lineWidth = 4.5;
+      ctx.strokeStyle = 'rgba(214,40,40,0.95)'; ctx.lineWidth = 5.5;
       ctx.beginPath(); ctx.moveTo(a.cx, a.cy - 6); ctx.lineTo(tx, ty - 6); ctx.stroke();
       ctx.setLineDash([]);
       ctx.fillStyle = '#d62828';
@@ -196,9 +215,54 @@ function drawOverlays(ctx, state, ui) {
       ctx.lineTo(tx + Math.cos(ang + 2.5) * 13, ty - 6 + Math.sin(ang + 2.5) * 13);
       ctx.lineTo(tx + Math.cos(ang - 2.5) * 13, ty - 6 + Math.sin(ang - 2.5) * 13);
       ctx.closePath(); ctx.fill();
-      ctx.strokeStyle = 'rgba(214,40,40,0.85)'; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.arc(b.cx, b.cy + 2, 36, 0, 7); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.9)'; ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.arc(b.cx, b.cy + 2, 38, 0, 7); ctx.stroke();
+      ctx.strokeStyle = 'rgba(214,40,40,0.95)'; ctx.lineWidth = 3.5;
+      ctx.beginPath(); ctx.arc(b.cx, b.cy + 2, 38, 0, 7); ctx.stroke();
     }
+  }
+}
+
+// v3 range legend: the board's colour language, written on the board
+// itself (top-left) so a single frame teaches blue/red/⚠ at a glance.
+function drawRangeLegend(ctx, state, ui) {
+  if (state.phase !== 'player' && state.phase !== 'enemy') return;
+  const lx = BOARD_X + 8, ly = BOARD_Y + 8;
+  ctx.fillStyle = 'rgba(23,63,53,0.92)';
+  roundRect(ctx, lx, ly, 138, 82, 14); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 1.6; ctx.stroke();
+  ctx.fillStyle = 'rgba(0,119,255,0.9)';
+  roundRect(ctx, lx + 10, ly + 8, 17, 17, 4); ctx.fill();
+  ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.6; ctx.stroke();
+  text(ctx, '= MOVE', lx + 34, ly + 17, 14, '#ffffff', 'left', 900);
+  ctx.fillStyle = 'rgba(230,30,40,0.92)';
+  roundRect(ctx, lx + 10, ly + 33, 17, 17, 4); ctx.fill();
+  ctx.strokeStyle = '#ffffff'; ctx.stroke();
+  text(ctx, '= ATTACK', lx + 34, ly + 42, 14, '#ffffff', 'left', 900);
+  text(ctx, '⚠ = enemy intent', lx + 10, ly + 67, 13, '#ffd166', 'left', 900);
+}
+
+// v3 boss bar: while the Kiln Queen lives, her name + HP bar crown the
+// board like a raid boss — the objective is visible in every frame.
+function drawBossBar(ctx, state) {
+  const queen = state.units.find((u) => u.kind === 'queen' && u.alive);
+  if (!queen || state.over) return;
+  const bw = 430, bx = BOARD_X + (COLS * TILE - bw) / 2, by = BOARD_Y + 8;
+  ctx.fillStyle = 'rgba(74,16,16,0.94)';
+  roundRect(ctx, bx, by, bw, 40, 12); ctx.fill();
+  ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 2.5; ctx.stroke();
+  text(ctx, '★ BOSS · KILN QUEEN', bx + 14, by + 14, 15, '#ffd166', 'left', 900);
+  text(ctx, queen.hp + ' / ' + queen.maxHp + ' HP', bx + bw - 14, by + 14, 15, '#ffffff', 'right', 900);
+  ctx.fillStyle = 'rgba(255,255,255,0.22)';
+  roundRect(ctx, bx + 14, by + 25, bw - 28, 9, 4.5); ctx.fill();
+  const frac = Math.max(0, queen.hp / queen.maxHp);
+  ctx.fillStyle = frac > 0.35 ? '#ef476f' : '#ff2e2e';
+  if (frac > 0) { roundRect(ctx, bx + 14, by + 25, (bw - 28) * frac, 9, 4.5); ctx.fill(); }
+  // segment ticks every 10 HP
+  ctx.strokeStyle = 'rgba(74,16,16,0.7)'; ctx.lineWidth = 2;
+  for (let hp = 10; hp < queen.maxHp; hp += 10) {
+    const tx = bx + 14 + (bw - 28) * hp / queen.maxHp;
+    ctx.beginPath(); ctx.moveTo(tx, by + 25); ctx.lineTo(tx, by + 34); ctx.stroke();
   }
 }
 
@@ -413,7 +477,8 @@ const BOARD_NAME = {
 };
 
 function unitScale(u) {
-  return u.kind === 'queen' ? 1.85 : u.kind === 'brute' ? 1.5 : 1.34;
+  // v3: even bigger silhouettes — faces and weapons read in thumbnail.
+  return u.kind === 'queen' ? 2.0 : u.kind === 'brute' ? 1.6 : 1.44;
 }
 
 function drawUnits(ctx, state, ui, time) {
@@ -449,14 +514,14 @@ function drawUnits(ctx, state, ui, time) {
     // Name + HP pill: readable at thumbnail size, bar inside the pill.
     const label = (BOARD_NAME[u.name] || u.name) + '  ' + u.hp + '/' + u.maxHp;
     const boss = u.kind === 'queen';
-    ctx.font = '900 ' + (boss ? 16 : 14) + 'px "Trebuchet MS", Verdana, sans-serif';
-    const pw = ctx.measureText(label).width + 20;
-    const px = cx - pw / 2, py = cy + (boss ? 62 : 36);
+    ctx.font = '900 ' + (boss ? 17 : 15) + 'px "Trebuchet MS", Verdana, sans-serif';
+    const pw = ctx.measureText(label).width + 22;
+    const px = cx - pw / 2, py = cy + (boss ? 66 : 40);
     ctx.fillStyle = boss ? 'rgba(90,16,16,0.94)' : u.side === 'hero' ? 'rgba(23,63,53,0.92)' : 'rgba(74,24,20,0.92)';
     roundRect(ctx, px, py, pw, 27, 13); ctx.fill();
     ctx.strokeStyle = boss ? '#ffd166' : 'rgba(255,255,255,0.85)';
     ctx.lineWidth = boss ? 2.5 : 1.6; ctx.stroke();
-    text(ctx, label, cx, py + 10.5, boss ? 16 : 14, '#ffffff', 'center', 900);
+    text(ctx, label, cx, py + 10.5, boss ? 17 : 15, '#ffffff', 'center', 900);
     ctx.fillStyle = 'rgba(255,255,255,0.25)';
     roundRect(ctx, px + 7, py + 19, pw - 14, 5, 2.5); ctx.fill();
     const frac = Math.max(0, u.hp / u.maxHp);
@@ -468,19 +533,19 @@ function drawUnits(ctx, state, ui, time) {
     if (u.side === 'foe' && (state.phase === 'player' || state.phase === 'enemy')) {
       const call = u.intentTarget && u.intentTarget.alive
         ? '⚠ strikes ' + u.intentTarget.name : '» advancing';
-      ctx.font = '900 13px "Trebuchet MS", Verdana, sans-serif';
-      const iw = ctx.measureText(call).width + 18;
+      ctx.font = '900 14px "Trebuchet MS", Verdana, sans-serif';
+      const iw = ctx.measureText(call).width + 20;
       const ix = Math.max(BOARD_X + 2, Math.min(cx - iw / 2, BOARD_X + COLS * TILE - iw - 2));
-      const iy = cy - (boss ? 118 : u.kind === 'brute' ? 98 : 78);
+      const iy = cy - (boss ? 128 : u.kind === 'brute' ? 106 : 84);
       const callBg = call.startsWith('⚠') ? 'rgba(157,44,44,0.95)' : 'rgba(90,74,114,0.92)';
       ctx.fillStyle = callBg;
-      roundRect(ctx, ix, iy, iw, 23, 11); ctx.fill();
+      roundRect(ctx, ix, iy, iw, 25, 12); ctx.fill();
       ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.8; ctx.stroke();
       ctx.fillStyle = callBg;
       ctx.beginPath();
       ctx.moveTo(cx - 6, iy + 22); ctx.lineTo(cx + 6, iy + 22); ctx.lineTo(cx, iy + 31);
       ctx.closePath(); ctx.fill();
-      text(ctx, call, ix + iw / 2, iy + 12, 13, '#ffffff', 'center', 900);
+      text(ctx, call, ix + iw / 2, iy + 13, 14, '#ffffff', 'center', 900);
     }
     if (done) {
       ctx.fillStyle = 'rgba(33,49,43,0.85)';
@@ -530,11 +595,12 @@ function drawBanner(ctx, ui) {
   if (!ui.banner) return;
   // Slim banner along the top of the board: announces the phase without
   // burying the units underneath it.
-  ctx.fillStyle = 'rgba(23,63,53,0.94)';
-  roundRect(ctx, 216, 98, 460, 58, 16); ctx.fill();
-  ctx.strokeStyle = '#ffb703'; ctx.lineWidth = 3; ctx.stroke();
-  text(ctx, ui.banner.title, 446, 120, 27, '#fff8e7', 'center', 900);
-  text(ctx, ui.banner.sub, 446, 143, 14, '#b7e4c7', 'center', 700);
+  const enemy = ui.banner.title.includes('ENEMY');
+  ctx.fillStyle = enemy ? 'rgba(122,18,18,0.96)' : 'rgba(23,63,53,0.94)';
+  roundRect(ctx, 196, 96, 500, 62, 16); ctx.fill();
+  ctx.strokeStyle = '#ffb703'; ctx.lineWidth = 3.5; ctx.stroke();
+  text(ctx, (enemy ? '⚔ ' : '☀ ') + ui.banner.title + (enemy ? ' ⚔' : ''), 446, 120, 30, '#fff8e7', 'center', 900);
+  text(ctx, ui.banner.sub, 446, 145, 15, enemy ? '#ffd9c9' : '#b7e4c7', 'center', 700);
 }
 
 function drawPanel(ctx, state, ui) {
@@ -565,14 +631,18 @@ function drawPanel(ctx, state, ui) {
     roundRect(ctx, cx0 + 6, y + 64, cellW - 12, 5, 2.5); ctx.fill();
     ctx.fillStyle = h.hp / h.maxHp > 0.35 ? '#2e9e63' : '#ef476f';
     if (h.alive) { roundRect(ctx, cx0 + 6, y + 64, (cellW - 12) * h.hp / h.maxHp, 5, 2.5); ctx.fill(); }
-    if (h.alive && h.cooldown === 0 && !h.acted) {
-      ctx.fillStyle = '#7b5ea7';
-      ctx.beginPath(); ctx.arc(cx0 + cellW - 9, y + 18, 8, 0, 7); ctx.fill();
-      text(ctx, '★', cx0 + cellW - 9, y + 19, 11, '#ffffff', 'center', 900);
+    // v3 cooldownBadge: ★ = ability READY, dark disc + number = turns
+    // left on cooldown, so ability state reads for all 5 heroes at once.
+    if (h.alive && !h.acted) {
+      const ready = h.cooldown === 0;
+      ctx.fillStyle = ready ? '#7b5ea7' : '#4a4238';
+      ctx.beginPath(); ctx.arc(cx0 + cellW - 10, y + 18, 9.5, 0, 7); ctx.fill();
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 1.6; ctx.stroke();
+      text(ctx, ready ? '★' : String(h.cooldown), cx0 + cellW - 10, y + 19, ready ? 12 : 13, '#ffffff', 'center', 900);
     }
     if (h.acted && h.alive) text(ctx, '✓', cx0 + 10, y + 19, 14, '#43655a', 'center', 900);
   });
-  y += 88;
+  y += 82;
   // Turn order strip: heroes act, then the swarm answers.
   text(ctx, 'TURN ORDER', x, y, 13, '#8a6d3b', 'left', 900);
   text(ctx, 'you first, then the swarm', PANEL_X + PANEL_W - 18, y, 12, '#8a6d3b', 'right', 700);
@@ -590,7 +660,7 @@ function drawPanel(ctx, state, ui) {
       ctx.beginPath(); ctx.moveTo(cx - 9, y + 9); ctx.lineTo(cx + 9, y - 9); ctx.stroke();
     }
   });
-  y += 32;
+  y += 28;
 
   const sel = ui.selected;
   if (sel) {
@@ -606,24 +676,40 @@ function drawPanel(ctx, state, ui) {
       text(ctx, 'Intent: ' + (sel.intent || '—'), x + 74, y + 81, 14, '#b02318', 'left', 800);
     } else if (sel.ability) {
       const ready = sel.cooldown === 0 && !sel.acted;
-      text(ctx, '[1] ' + sel.ability.name + (sel.cooldown ? ' (ready in ' + sel.cooldown + ')' : ready ? ' — READY' : ''), x + 74, y + 81, 14, ready ? '#1b7a43' : '#8a6d3b', 'left', 800);
+      // cooldown pips: filled = charged, hollow = still cooling down
+      const total = sel.ability.cooldown || 1;
+      const pips = '●'.repeat(Math.max(0, total - sel.cooldown)) + '○'.repeat(Math.min(total, sel.cooldown));
+      text(ctx, '[1] ★ ' + sel.ability.name + '  ' + pips + (sel.cooldown ? ' ready in ' + sel.cooldown : ready ? ' READY' : ''), x + 74, y + 81, 14.5, ready ? '#1b7a43' : '#8a6d3b', 'left', 900);
     }
-    y += 110;
+    y += 104;
   }
 
   // Forecast box — the heart of the game: know the blow before you commit.
   if (ui.forecast && ui.forecastTarget && sel) {
     const f = ui.forecast, t = ui.forecastTarget;
-    ctx.fillStyle = '#21312b';
-    roundRect(ctx, x - 6, y - 14, PANEL_W - 24, 92, 12); ctx.fill();
-    text(ctx, 'FORECAST  ' + sel.name + ' → ' + t.name, x + 8, y, 15, '#ffd166', 'left', 900);
-    text(ctx, f.dmg + ' dmg · ' + f.hit + '% hit · ' + f.crit + '% crit (' + f.critDmg + ')' + (f.lethal ? ' · LETHAL!' : ''), x + 8, y + 25, 17, f.lethal ? '#ffd166' : '#ffffff', 'left', 800);
-    text(ctx, f.counter ? 'Counter: ' + f.counter.dmg + ' dmg at ' + f.counter.hit + '% if ' + t.name + ' survives' : 'No counter — outside ' + t.name + '\'s range', x + 8, y + 47, 14, '#b7e4c7', 'left', 700);
-    text(ctx, f.reasons.length ? f.reasons.join(' · ') : 'Clean ground, no terrain modifiers', x + 8, y + 67, 13, '#d8f3dc', 'left', 600);
-    y += 100;
+    // v3: forecast is the hero panel — bigger type, gold frame, and an
+    // HP outcome bar showing exactly where the target's HP lands.
+    ctx.fillStyle = '#1b2a24';
+    roundRect(ctx, x - 6, y - 14, PANEL_W - 24, 108, 12); ctx.fill();
+    ctx.strokeStyle = '#ffb703'; ctx.lineWidth = 2.5; ctx.stroke();
+    text(ctx, '⚔ FORECAST  ' + sel.name + ' → ' + t.name, x + 8, y + 1, 16, '#ffd166', 'left', 900);
+    text(ctx, f.dmg + ' DMG · ' + f.hit + '% HIT · ' + f.crit + '% CRIT (' + f.critDmg + ')' + (f.lethal ? ' · LETHAL!' : ''), x + 8, y + 27, 19, f.lethal ? '#ffd166' : '#ffffff', 'left', 900);
+    const after = Math.max(0, t.hp - f.dmg);
+    text(ctx, t.name + ' HP ' + t.hp + ' → ' + after, x + 8, y + 49, 14, '#ffb3ab', 'left', 900);
+    const barX = x + 168, barW = PANEL_W - 24 - 168 - 16;
+    ctx.fillStyle = 'rgba(255,255,255,0.2)';
+    roundRect(ctx, barX, y + 43, barW, 11, 5.5); ctx.fill();
+    ctx.fillStyle = '#ef476f';
+    if (after > 0) { roundRect(ctx, barX, y + 43, barW * after / t.maxHp, 11, 5.5); ctx.fill(); }
+    ctx.fillStyle = 'rgba(255,209,102,0.85)';
+    const lostW = barW * Math.min(f.dmg, t.hp) / t.maxHp;
+    if (lostW > 0) { roundRect(ctx, barX + barW * after / t.maxHp, y + 43, lostW, 11, 5.5); ctx.fill(); }
+    text(ctx, f.counter ? '↩ Counter: ' + f.counter.dmg + ' dmg · ' + f.counter.hit + '% hit if survives' : '✓ No counter — outside ' + t.name + '\'s range', x + 8, y + 70, 14.5, '#b7e4c7', 'left', 800);
+    text(ctx, f.reasons.length ? f.reasons.join(' · ') : 'Clean ground, no terrain modifiers', x + 8, y + 88, 13, '#d8f3dc', 'left', 600);
+    y += 116;
   } else {
     ctx.fillStyle = '#f3ead2';
-    roundRect(ctx, x - 6, y - 14, PANEL_W - 24, 92, 12); ctx.fill();
+    roundRect(ctx, x - 6, y - 14, PANEL_W - 24, 108, 12); ctx.fill();
     text(ctx, 'HOW TO PLAY', x + 8, y, 14, '#8a6d3b', 'left', 900);
     const lines = [
       'Click a hero: blue = move, red = attack range.',
@@ -632,7 +718,7 @@ function drawPanel(ctx, state, ui) {
       'Tab next · 1 ability · U undo · Space end turn.',
     ];
     lines.forEach((ln, i) => text(ctx, ln, x + 8, y + 24 + i * 17, 13, INK, 'left', 600));
-    y += 100;
+    y += 116;
   }
 
   // Buttons (label auto-fits so nothing is ever clipped)
@@ -674,9 +760,17 @@ function drawFx(ctx, ui) {
     ctx.save();
     ctx.globalAlpha = (1 - t) * 0.9;
     ctx.strokeStyle = r.color; ctx.lineWidth = 7 - t * 4;
-    ctx.beginPath(); ctx.ellipse(r.x, r.y + 14, 26 + t * 86, 14 + t * 44, 0, 0, 7); ctx.stroke();
-    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.5;
-    ctx.beginPath(); ctx.ellipse(r.x, r.y + 14, 20 + t * 72, 10 + t * 36, 0, 0, 7); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(r.x, r.y + 14, 30 + t * 118, 16 + t * 58, 0, 0, 7); ctx.stroke();
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.ellipse(r.x, r.y + 14, 22 + t * 98, 12 + t * 47, 0, 0, 7); ctx.stroke();
+    // v3 droplet crown around the splash ring
+    ctx.fillStyle = r.color;
+    for (let i = 0; i < 10; i++) {
+      const a = i * Math.PI / 5 + 0.3;
+      ctx.beginPath();
+      ctx.arc(r.x + Math.cos(a) * (30 + t * 118), r.y + 14 + Math.sin(a) * (16 + t * 58) - 8, 4.5, 0, 7);
+      ctx.fill();
+    }
     ctx.restore();
   }
   for (const s of ui.slashes || []) {
@@ -686,9 +780,9 @@ function drawFx(ctx, ui) {
     ctx.translate(s.x, s.y);
     ctx.rotate(s.rot || -0.7);
     ctx.globalAlpha = 1 - t * t;
-    const R = (s.big ? 74 : 56) * (0.75 + t * 0.45);
+    const R = (s.big ? 92 : 66) * (0.75 + t * 0.45);
     // crescent: gold body, white-hot core
-    for (const [w, col] of [[17, '#ffb703'], [9, '#fff3b0'], [4, '#ffffff']]) {
+    for (const [w, col] of [[21, '#ffb703'], [11, '#fff3b0'], [5, '#ffffff']]) {
       ctx.strokeStyle = col; ctx.lineWidth = w; ctx.lineCap = 'round';
       ctx.beginPath(); ctx.arc(0, 0, R, -1.15 + t * 0.5, 0.75 + t * 0.5); ctx.stroke();
     }
@@ -707,13 +801,15 @@ function drawFx(ctx, ui) {
 function drawFloaters(ctx, ui) {
   for (const f of ui.floaters) {
     const a = Math.max(0, 1 - f.age / 1100);
-    const size = f.big ? 38 : 29;
+    // v3: damage numbers pop — overshoot early, settle big
+    const pop = 1 + Math.max(0, 0.35 - f.age / 500);
+    const size = (f.big ? 47 : 35) * pop;
     ctx.save();
     ctx.globalAlpha = a;
     ctx.font = '900 ' + size + 'px "Trebuchet MS", Verdana, sans-serif';
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round';
-    ctx.strokeStyle = 'rgba(33,20,16,0.92)'; ctx.lineWidth = 8;
+    ctx.strokeStyle = 'rgba(33,20,16,0.92)'; ctx.lineWidth = 10;
     const fy = f.y - f.age * 0.045;
     ctx.strokeText(f.text, f.x, fy);
     ctx.fillStyle = f.color;
@@ -729,50 +825,108 @@ function drawFloaters(ctx, ui) {
   }
 }
 
+// v3 rank medallion: a giant gold seal with the campaign rank letter —
+// the victory frame's exclamation point, readable across the room.
+function drawRankMedallion(ctx, rank, cx, cy) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  // ribbon tails
+  ctx.fillStyle = '#b02318';
+  for (const dir of [-1, 1]) {
+    ctx.beginPath();
+    ctx.moveTo(dir * 18, 34); ctx.lineTo(dir * 44, 96); ctx.lineTo(dir * 20, 84);
+    ctx.lineTo(dir * 6, 102); ctx.lineTo(dir * 2, 40);
+    ctx.closePath(); ctx.fill();
+  }
+  const gold = ctx.createRadialGradient(-18, -20, 8, 0, 0, 66);
+  gold.addColorStop(0, '#ffe9a8'); gold.addColorStop(0.55, '#ffb703'); gold.addColorStop(1, '#e07b00');
+  ctx.fillStyle = gold;
+  ctx.beginPath(); ctx.arc(0, 0, 64, 0, 7); ctx.fill();
+  ctx.strokeStyle = '#fff3b0'; ctx.lineWidth = 4; ctx.stroke();
+  ctx.strokeStyle = 'rgba(124,74,3,0.75)'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(0, 0, 52, 0, 7); ctx.stroke();
+  for (let i = 0; i < 12; i++) {
+    const a = i * Math.PI / 6;
+    ctx.fillStyle = '#fff8e7';
+    ctx.beginPath(); ctx.arc(Math.cos(a) * 58, Math.sin(a) * 58, 3.2, 0, 7); ctx.fill();
+  }
+  text(ctx, 'RANK', 0, -30, 16, '#7c4a03', 'center', 900);
+  text(ctx, rank || 'S', 0, 12, 72, '#5a3200', 'center', 900);
+  ctx.restore();
+}
+
 function drawEndScreen(ctx, state, ui) {
   if (!state.over && !ui.campaignWon) return;
-  ctx.fillStyle = 'rgba(23,63,53,0.80)';
-  ctx.fillRect(0, 80, 880, 640);
   const won = ui.campaignWon || state.result === 'won';
-  text(ctx, ui.campaignWon ? 'THE GARDEN BLOOMS AGAIN' : won ? 'MAP CLEARED!' : 'THE SQUAD HAS FALLEN', 440, 196, 44, '#fff8e7', 'center', 900);
+  // v3: lighter dawn overlay + sunburst so victory glows instead of
+  // muddying the board; defeat stays somber.
+  ctx.fillStyle = won ? 'rgba(23,63,53,0.66)' : 'rgba(40,26,26,0.82)';
+  ctx.fillRect(0, 80, 880, 640);
+  if (won) {
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, 80, 880, 640); ctx.clip();
+    ctx.translate(440, 330);
+    ctx.fillStyle = 'rgba(255,214,102,0.13)';
+    for (let i = 0; i < 12; i++) {
+      ctx.rotate(Math.PI / 6);
+      ctx.beginPath();
+      ctx.moveTo(0, 0); ctx.lineTo(560, -46); ctx.lineTo(560, 46);
+      ctx.closePath(); ctx.fill();
+    }
+    ctx.restore();
+    // deterministic petal confetti (seeded positions, no Math.random)
+    const cols = ['#ff8fab', '#ffd166', '#ffffff', '#c77dff', '#57cc99'];
+    for (let i = 0; i < 70; i++) {
+      const px = 30 + ((i * 173) % 820), py = 96 + ((i * 211) % 590);
+      ctx.save();
+      ctx.translate(px, py); ctx.rotate(i * 0.9);
+      ctx.fillStyle = cols[i % cols.length];
+      ctx.globalAlpha = 0.85;
+      ctx.beginPath(); ctx.ellipse(0, 0, 7, 4, 0, 0, 7); ctx.fill();
+      ctx.restore();
+    }
+  }
+  text(ctx, ui.campaignWon ? 'THE GARDEN BLOOMS AGAIN' : won ? 'MAP CLEARED!' : 'THE SQUAD HAS FALLEN', 420, 168, 46, '#fff8e7', 'center', 900);
   const sub = ui.campaignWon
-    ? 'Kiln Queen defeated · Pollen ' + state.pollen + ' · Rank ' + ui.rank + ' · ' + ui.totalTurns + ' turns'
+    ? 'Kiln Queen defeated · Pollen ' + state.pollen + ' · ' + ui.totalTurns + ' turns · 5/5 heroes standing'
     : won
       ? state.map.name + ' cleared in ' + state.turn + ' turns · Pollen ' + state.pollen
       : 'The ember swarm takes ' + state.map.name + '. Replan the grove line and retry.';
-  text(ctx, sub, 440, 240, 19, '#b7e4c7', 'center', 700);
+  text(ctx, sub, 420, 206, 19, '#d8f3dc', 'center', 800);
+  if (ui.campaignWon) drawRankMedallion(ctx, ui.rank, 766, 318);
   // The five heroes, big and named, standing over the fallen Queen.
   const heroes = state.units.filter((u) => u.side === 'hero');
   heroes.forEach((h, i) => {
-    const cx = 170 + i * 135, cy = 356;
+    const cx = 128 + i * 128, cy = 336;
     ctx.save();
     if (!h.alive) ctx.globalAlpha = 0.35;
-    drawUnitBody(ctx, h, cx, cy, 1.25, i * 400);
+    drawUnitBody(ctx, h, cx, cy, 1.5, i * 400);
     ctx.restore();
     const label = h.alive ? h.name + '  ' + h.hp + '/' + h.maxHp : h.name + ' DOWN';
-    ctx.font = '900 14px "Trebuchet MS", Verdana, sans-serif';
-    const pw = ctx.measureText(label).width + 18;
-    ctx.fillStyle = 'rgba(23,63,53,0.92)';
-    roundRect(ctx, cx - pw / 2, cy + 48, pw, 25, 12); ctx.fill();
-    ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 1.6; ctx.stroke();
-    text(ctx, label, cx, cy + 61, 14, '#ffffff', 'center', 900);
+    ctx.font = '900 15px "Trebuchet MS", Verdana, sans-serif';
+    const pw = ctx.measureText(label).width + 20;
+    ctx.fillStyle = 'rgba(23,63,53,0.94)';
+    roundRect(ctx, cx - pw / 2, cy + 56, pw, 27, 13); ctx.fill();
+    ctx.strokeStyle = '#ffd166'; ctx.lineWidth = 1.8; ctx.stroke();
+    text(ctx, label, cx, cy + 70, 15, '#ffffff', 'center', 900);
   });
   const queen = state.units.find((u) => u.kind === 'queen');
   if (ui.campaignWon && queen) {
     ctx.save();
-    ctx.translate(440, 540);
+    ctx.translate(392, 532);
     ctx.rotate(1.45);
-    ctx.globalAlpha = 0.9;
-    drawUnitBody(ctx, queen, 0, 0, 1.35, 0);
+    ctx.globalAlpha = 0.95;
+    drawUnitBody(ctx, queen, 0, 0, 1.55, 0);
     ctx.restore();
-    text(ctx, '★ KILN QUEEN — DEFEATED', 440, 618, 17, '#ffd166', 'center', 900);
+    text(ctx, '★ KILN QUEEN — DEFEATED', 392, 622, 19, '#ffd166', 'center', 900);
   }
   ui.buttons = ui.buttons || [];
   const label = ui.campaignWon ? '▶ PLAY AGAIN' : won ? '▶ NEXT MAP' : '↻ RETRY MAP';
   ctx.fillStyle = '#ffb703';
-  roundRect(ctx, 320, 640, 240, 52, 14); ctx.fill();
-  text(ctx, label, 440, 667, 21, INK, 'center', 900);
-  ui.buttons.push({ id: 'advance', x: 320, y: 640, w: 240, h: 52 });
+  roundRect(ctx, 640, 628, 216, 52, 14); ctx.fill();
+  ctx.strokeStyle = '#fff3b0'; ctx.lineWidth = 2.5; ctx.stroke();
+  text(ctx, label, 748, 655, 21, INK, 'center', 900);
+  ui.buttons.push({ id: 'advance', x: 640, y: 628, w: 216, h: 52 });
 }
 
 export function draw(ctx, state, ui, time) {
@@ -786,6 +940,8 @@ export function draw(ctx, state, ui, time) {
   drawTerrainLabels(ctx, state);
   drawOverlays(ctx, state, ui);
   drawUnits(ctx, state, ui, time);
+  drawRangeLegend(ctx, state, ui);
+  drawBossBar(ctx, state);
   drawPanel(ctx, state, ui);
   drawFx(ctx, ui);
   drawFloaters(ctx, ui);

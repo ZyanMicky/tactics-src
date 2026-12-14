@@ -77,6 +77,14 @@ function sunpetalSelfCheck(): string {
     ['squad roster', render.includes('YOUR SQUAD · 5 POLLINATORS')],
     ['boss cover staging', main.includes("newBattle(2,") && main.includes('CRIT -18')],
     ['victory tableau', render.includes('KILN QUEEN — DEFEATED')],
+    // v3 readability pass: boss bar, range legend, cooldown state,
+    // HP outcome bar and the S-rank medallion all read in one frame.
+    ['boss hp bar', render.includes('drawBossBar') && render.includes('BOSS · KILN QUEEN')],
+    ['range legend', render.includes('drawRangeLegend') && render.includes('= ATTACK')],
+    ['cooldown badges', render.includes('cooldownBadge') && render.includes('cooldown pips')],
+    ['forecast hp outcome', render.includes('HP outcome bar')],
+    ['rank medallion', render.includes('drawRankMedallion')],
+    ['seeded bursts', main.includes('burstRand')],
   ];
   const failed = checks.filter(([, ok]) => !ok).map(([name]) => name);
   if (failed.length > 0) {
@@ -86,8 +94,9 @@ function sunpetalSelfCheck(): string {
   const shots = existsSync(join(here, 'screenshots'))
     ? readdirSync(join(here, 'screenshots')).filter((name) => /\.(png|jpe?g)$/i.test(name)).length
     : 0;
-  return 'Sunpetal Command v2: 5 heroes, 5 enemy kinds, 3 maps, labeled terrain, '
-    + 'intent callouts, slash fx, forecast tactics, '
+  return 'Sunpetal Command v3: 5 heroes, 5 enemy kinds, 3 maps, labeled terrain, '
+    + 'boss HP bar, range legend, cooldown badges, intent callouts, '
+    + 'slash fx, forecast tactics with HP outcome bar, S-rank medallion, '
     + shots + ' screenshots, ' + checks.length + '/' + checks.length + ' self-checks passed';
 }
 
