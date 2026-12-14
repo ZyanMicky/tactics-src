@@ -10,10 +10,10 @@ export const BOARD_Y = 92;
 
 export const TERRAIN = {
   '.': { name: 'Meadow', cost: 1, cover: 0, atk: 0, hit: 0, note: 'Open grass. No bonus.' },
-  g: { name: 'Grove', cost: 2, cover: 2, atk: 0, hit: 0, note: '+2 DEF cover, costs 2 to enter.' },
-  s: { name: 'Sunpatch', cost: 1, cover: 0, atk: 2, hit: 5, note: '+2 ATK and +5 HIT in the light.' },
-  w: { name: 'Pond', cost: 3, cover: 0, atk: 0, hit: -15, note: 'Slow wading: cost 3, -15 HIT.' },
-  f: { name: 'Bloom bed', cost: 1, cover: 1, atk: 0, hit: 0, note: '+1 DEF, restores 2 HP each dawn.' },
+  g: { name: 'Grove', cost: 2, cover: 2, atk: 0, hit: 0, note: '+2 DEF cover, cost 2 to enter.' },
+  s: { name: 'Sunpatch', cost: 1, cover: 0, atk: 2, hit: 5, note: '+2 ATK, +5 HIT in the light.' },
+  w: { name: 'Pond', cost: 3, cover: 0, atk: 0, hit: -15, note: 'Slow: cost 3, -15 HIT.' },
+  f: { name: 'Bloom bed', cost: 1, cover: 1, atk: 0, hit: 0, note: '+1 DEF, +2 HP each dawn.' },
   '#': { name: 'Standing stone', cost: 99, cover: 0, atk: 0, hit: 0, note: 'Blocks movement and shots.' },
 };
 

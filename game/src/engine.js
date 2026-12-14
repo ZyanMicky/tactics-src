@@ -125,7 +125,7 @@ export function forecast(state, attacker, defender, opts) {
   const reasons = [];
   if (aTerr.atk) reasons.push(aTerr.name + ' +' + aTerr.atk + ' ATK');
   if (cover) reasons.push(dTerr.name + ' cover +' + cover + ' DEF');
-  if (aTerr.hit) reasons.push(aTerr.name + ' ' + aTerr.hit + ' HIT');
+  if (aTerr.hit) reasons.push(aTerr.name + ' ' + (aTerr.hit > 0 ? '+' : '') + aTerr.hit + ' HIT');
   if (defender.shield) reasons.push('Shieldwall +' + defender.shield + ' DEF');
   return { dmg, hit, crit: attacker.crit, critDmg, counter, reasons, lethal: dmg >= defender.hp };
 }

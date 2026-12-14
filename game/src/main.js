@@ -25,7 +25,7 @@ state.log.unshift('Turn 1 — click a hero. Blue = move, red = attack range.');
 const ui = {
   selected: null, reach: null, attackTiles: null, path: null,
   cursor: { x: 1, y: 6 }, forecast: null, forecastTarget: null,
-  floaters: [], particles: [], buttons: [], banner: null,
+  floaters: [], particles: [], slashes: [], rings: [], buttons: [], banner: null,
   undo: null, abilityArmed: false, campaignWon: false, rank: '', totalTurns: 0,
 };
 
@@ -64,8 +64,13 @@ function showEvents(events) {
   for (const e of events) {
     const { cx, cy } = tileCenter(e.unit.x, e.unit.y);
     const color = e.type === 'miss' ? '#ffffff' : e.type === 'crit' ? '#ffd166' : e.type === 'heal' ? '#57cc99' : '#ff5d5d';
-    ui.floaters.push({ text: e.text, x: cx, y: cy - 34, color, age: 0, big: e.type === 'crit' || e.type === 'fall' });
-    if (e.type === 'hit' || e.type === 'crit') { burst(cx, cy, '#ffb703'); sfx[e.type === 'crit' ? 'crit' : 'hit'](); }
+    ui.floaters.push({ text: e.text, x: cx, y: cy - 52, color, age: 0, big: e.type === 'crit' || e.type === 'fall' });
+    if (e.type === 'hit' || e.type === 'crit') {
+      // Slash arc across the victim: every landed blow reads dramatically.
+      ui.slashes.push({ x: cx, y: cy - 4, age: 0, big: e.type === 'crit', rot: -0.7 + Math.random() * 0.5 });
+      burst(cx, cy, '#ffb703', e.type === 'crit' ? 26 : 16);
+      sfx[e.type === 'crit' ? 'crit' : 'hit']();
+    }
     if (e.type === 'miss') sfx.miss();
     if (e.type === 'fall') { burst(cx, cy, '#e4572e', 26); sfx.fall(); }
     if (e.type === 'heal') { burst(cx, cy, '#57cc99'); sfx.heal(); }
@@ -132,6 +137,7 @@ function useAbility(hero, targetUnit, tile) {
     }
     const { cx, cy } = tileCenter(tile.x, tile.y);
     burst(cx, cy, '#7fd4e8', 30);
+    ui.rings.push({ x: cx, y: cy, age: 0, color: '#48cae4' });
     showEvents(events);
     state.log.unshift('Tiko croaks a splash over the swarm!');
     checkEnd(state);
@@ -383,10 +389,48 @@ window.addEventListener('keydown', (evt) => {
 // ---- staged screenshot states: real battles, posed mid-action ----
 function stageShot(n) {
   if (n === 1) {
-    // Cover: mid-battle on Dawn Meadow, Pippa selected with move range,
-    // attack frames and a live forecast against a wounded mite.
+    // Cover: the real boss encounter on map 3, mid-battle. Pippa has just
+    // crit the Kiln Queen with Sting Dash (slash + CRIT -18 still on
+    // screen); her forecast for the follow-up, every foe's intent
+    // callout and the labeled terrain all read in one frame.
+    mapIndex = 2;
+    state = newBattle(2, [26, 20, 18, 21, 22]);
+    state.turn = 5;
+    const pos = { Bram: [3, 4], Pippa: [5, 3], Sora: [2, 2], Lumen: [1, 6], Tiko: [5, 6] };
+    const hp = { Bram: 24, Pippa: 19, Sora: 17, Lumen: 21, Tiko: 22 };
+    for (const h of heroesOf(state)) {
+      const p = pos[h.name]; h.x = h.px = p[0]; h.y = h.py = p[1]; h.hp = hp[h.name];
+    }
+    const byKind = (kind, nth) => state.units.filter((u) => u.kind === kind)[nth || 0];
+    const queen = byKind('queen');
+    const court = [
+      [queen, 6, 3, 28], [byKind('brute', 1), 8, 4, 26],
+      [byKind('spitter', 1), 9, 1, 14], [byKind('wisp', 1), 9, 6, 13],
+      [byKind('mite'), 9, 3, 9],
+    ];
+    for (const f of foesOf(state)) { f.alive = false; f.hp = 0; }
+    for (const [f, x, y, fhp] of court) { f.alive = true; f.x = f.px = x; f.y = f.py = y; f.hp = fhp; }
+    state.pollen = 132; state.kills = 3;
+    refreshIntents(state);
+    const pippa = heroesOf(state).find((h) => h.name === 'Pippa');
+    select(pippa);
+    ui.abilityArmed = true;
+    ui.forecast = forecast(state, pippa, queen, { bonus: 4 });
+    ui.forecastTarget = queen;
+    ui.cursor = { x: queen.x, y: queen.y };
+    const qc = tileCenter(queen.x, queen.y);
+    ui.slashes.push({ x: qc.cx, y: qc.cy - 6, age: 110, big: true, rot: -0.65 });
+    ui.floaters.push({ text: 'CRIT -18', x: qc.cx + 88, y: qc.cy - 142, color: '#ffd166', age: 60, big: true });
+    burst(qc.cx, qc.cy, '#ffb703', 22);
+    state.log = [
+      'Pippa crits the Kiln Queen for 18 — Sting Dash!',
+      'Forecast: the follow-up sting, counter included.',
+      'Red callouts: who each foe will strike next.',
+    ];
+  } else if (n === 2) {
+    // Enemy phase on Dawn Meadow: the swarm answers, banner up top.
     state.turn = 3;
-    const pos = { Bram: [4, 4], Pippa: [5, 5], Sora: [3, 2], Lumen: [3, 5], Tiko: [4, 6] };
+    const pos = { Bram: [3, 4], Pippa: [5, 5], Sora: [3, 2], Lumen: [2, 5], Tiko: [4, 6] };
     for (const h of heroesOf(state)) { const p = pos[h.name]; h.x = h.px = p[0]; h.y = h.py = p[1]; }
     const foes = foesOf(state);
     const fpos = [[6, 5], [7, 3], [8, 5], [9, 2], [7, 6], [9, 6]];
@@ -395,29 +439,16 @@ function stageShot(n) {
     heroesOf(state)[0].hp = 24;
     state.pollen = 36; state.kills = 0;
     refreshIntents(state);
-    const pippa = heroesOf(state).find((h) => h.name === 'Pippa');
-    select(pippa);
-    ui.forecast = forecast(state, pippa, foes[0]);
-    ui.forecastTarget = foes[0];
-    ui.cursor = { x: foes[0].x, y: foes[0].y };
-    state.log = [
-      'Sora hits Ember Mite for 8 from the sunpatch.',
-      'Bram holds the grove — Shieldwall ready.',
-      'Red threads show who each foe will strike.',
-      'Pippa can finish the wounded mite: forecast above.',
-    ];
-  } else if (n === 2) {
-    stageShot(1);
     state.phase = 'enemy';
     ui.banner = { title: 'ENEMY PHASE', sub: 'The ember swarm answers…' };
-    const foes = foesOf(state);
     const bram = heroesOf(state).find((h) => h.name === 'Bram');
     select(foes[1]);
     const { cx, cy } = tileCenter(bram.x, bram.y);
-    ui.floaters.push({ text: '-5', x: cx, y: cy - 36, color: '#ff5d5d', age: 120, big: false });
+    ui.slashes.push({ x: cx - 8, y: cy - 20, age: 130, big: false, rot: 0.55 });
+    ui.floaters.push({ text: '-5', x: cx + 34, y: cy - 62, color: '#ff5d5d', age: 80, big: true });
     const p2 = tileCenter(foes[0].x, foes[0].y);
-    ui.floaters.push({ text: 'MISS', x: p2.cx, y: p2.cy - 36, color: '#ffffff', age: 200, big: false });
-    burst(cx, cy, '#ffb703', 16);
+    ui.floaters.push({ text: 'MISS', x: p2.cx + 58, y: p2.cy - 72, color: '#ffffff', age: 120, big: false });
+    burst(cx, cy, '#ffb703', 18);
     state.log = [
       'Ember Mite hits Bram for 5 — grove cover softened it.',
       'Cinder Spitter misses Pippa at 78% to hit.',
@@ -430,9 +461,9 @@ function stageShot(n) {
     const pos = { Bram: [3, 4], Pippa: [3, 6], Sora: [2, 2], Lumen: [2, 5], Tiko: [6, 5] };
     for (const h of heroesOf(state)) { const p = pos[h.name]; h.x = h.px = p[0]; h.y = h.py = p[1]; }
     const foes = foesOf(state);
-    const fpos = [[8, 1], [8, 5], [9, 3], [7, 4], [8, 6], [9, 6], [10, 2]];
+    const fpos = [[8, 1], [9, 5], [9, 3], [7, 4], [7, 5], [10, 6], [10, 1]];
     foes.forEach((f, i) => { f.x = f.px = fpos[i][0]; f.y = f.py = fpos[i][1]; });
-    foes[3].hp = 26;
+    foes[3].hp = 26; foes[4].hp = 10;
     state.pollen = 84;
     refreshIntents(state);
     const tiko = heroesOf(state).find((h) => h.name === 'Tiko');
@@ -441,10 +472,17 @@ function stageShot(n) {
     ui.forecast = forecast(state, tiko, foes[3]);
     ui.forecastTarget = foes[3];
     ui.cursor = { x: foes[3].x, y: foes[3].y };
+    // Splash Croak just landed on the brute and the mite beside it.
+    const bc = tileCenter(foes[3].x, foes[3].y);
+    ui.rings.push({ x: bc.cx, y: bc.cy, age: 180, color: '#48cae4' });
+    ui.floaters.push({ text: 'SPLASH -6', x: bc.cx - 88, y: bc.cy - 124, color: '#caf0f8', age: 60, big: true });
+    const mc = tileCenter(foes[4].x, foes[4].y);
+    ui.floaters.push({ text: '-6', x: mc.cx + 66, y: mc.cy + 2, color: '#ff5d5d', age: 90, big: false });
+    burst(bc.cx, bc.cy, '#7fd4e8', 26);
     state.log = [
-      'Splash Croak armed: the pond squeezed them together.',
-      'Ash Brute intent: will strike Tiko.',
-      'Sora on the sunpatch: +2 ATK, +5 HIT.',
+      'Splash Croak: brute and mite soaked for 6 each.',
+      'The pond squeezed them together — POND SLOW.',
+      'Red callouts: who each foe will strike.',
     ];
   } else if (n === 4) {
     mapIndex = 2;
@@ -457,7 +495,8 @@ function stageShot(n) {
     ui.rank = 'S';
     ui.totalTurns = 16;
     const pos = { Bram: [4, 4], Pippa: [6, 4], Sora: [3, 3], Lumen: [5, 5], Tiko: [7, 5] };
-    for (const h of heroesOf(state)) { const p = pos[h.name]; h.x = h.px = p[0]; h.y = h.py = p[1]; }
+    const hp = { Bram: 22, Pippa: 18, Sora: 15, Lumen: 20, Tiko: 19 };
+    for (const h of heroesOf(state)) { const p = pos[h.name]; h.x = h.px = p[0]; h.y = h.py = p[1]; h.hp = hp[h.name]; }
     select(heroesOf(state)[0]);
     state.log = ['Kiln Queen falls! The garden blooms again.', 'Rank S — every hero standing.'];
   }
@@ -490,12 +529,19 @@ function frame(now) {
     if (u.flash > 0) u.flash = Math.max(0, u.flash - dt / 300);
     if (u.lunge > 0) u.lunge = Math.max(0, u.lunge - dt / 260);
   }
-  for (const f of ui.floaters) f.age += dt;
-  ui.floaters = ui.floaters.filter((f) => f.age < 1150);
-  for (const p of ui.particles) {
-    p.age += dt; p.x += p.vx; p.y += p.vy; p.vy += 0.05;
+  if (!shotParam) {
+    // Staged screenshot states freeze mid-action; real play ages the fx.
+    for (const f of ui.floaters) f.age += dt;
+    ui.floaters = ui.floaters.filter((f) => f.age < 1150);
+    for (const s of ui.slashes) s.age += dt;
+    ui.slashes = ui.slashes.filter((s) => s.age < 700);
+    for (const r of ui.rings) r.age += dt;
+    ui.rings = ui.rings.filter((r) => r.age < 750);
+    for (const p of ui.particles) {
+      p.age += dt; p.x += p.vx; p.y += p.vy; p.vy += 0.05;
+    }
+    ui.particles = ui.particles.filter((p) => p.age < p.life);
   }
-  ui.particles = ui.particles.filter((p) => p.age < p.life);
   if (state.phase === 'enemy' && !shotParam) {
     enemyTimer -= dt;
     if (enemyTimer <= 0) stepEnemy();
