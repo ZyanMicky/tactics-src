@@ -85,6 +85,15 @@ function sunpetalSelfCheck(): string {
     ['forecast hp outcome', render.includes('HP outcome bar')],
     ['rank medallion', render.includes('drawRankMedallion')],
     ['seeded bursts', main.includes('burstRand')],
+    // v4 declutter pass: fewer, bigger signals — one terrain label per
+    // cluster, intent callouts only for foes that will strike, compact
+    // two-row legend, giant boss, headline-size forecast numbers.
+    ['cluster terrain labels', render.includes('ONE label per terrain cluster')],
+    ['strike-only intent', render.includes('ONLY foes that will strike')],
+    ['compact legend', render.includes('compact range legend')],
+    ['giant boss scale', render.includes('giant boss, big brutes')],
+    ['headline forecast', render.includes('forecast numbers are the panel')],
+    ['ready-only roster star', render.includes('only a big ★ when the ability is READY')],
   ];
   const failed = checks.filter(([, ok]) => !ok).map(([name]) => name);
   if (failed.length > 0) {
@@ -94,9 +103,9 @@ function sunpetalSelfCheck(): string {
   const shots = existsSync(join(here, 'screenshots'))
     ? readdirSync(join(here, 'screenshots')).filter((name) => /\.(png|jpe?g)$/i.test(name)).length
     : 0;
-  return 'Sunpetal Command v3: 5 heroes, 5 enemy kinds, 3 maps, labeled terrain, '
-    + 'boss HP bar, range legend, cooldown badges, intent callouts, '
-    + 'slash fx, forecast tactics with HP outcome bar, S-rank medallion, '
+  return 'Sunpetal Command v4: 5 heroes, 5 enemy kinds, 3 maps, cluster-labeled terrain, '
+    + 'giant Kiln Queen + boss HP bar, compact range legend, strike-only intent callouts, '
+    + 'slash fx, headline forecast with HP outcome bar, S-rank medallion, '
     + shots + ' screenshots, ' + checks.length + '/' + checks.length + ' self-checks passed';
 }
 
