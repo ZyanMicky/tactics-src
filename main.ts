@@ -1,12 +1,15 @@
 // Sunpetal Command — a turn-based tactics game for make.fun's best
 // turn-based tactics bounty. Five pollinator heroes (beetle knight, bee
 // lancer, moth archer, firefly medic, frog splashmage) fight the ember
-// swarm across three hand-built maps: an 11x8 grid where groves give
-// cover, sunpatches boost attack, ponds slow movement and bloom beds
-// heal. Every strike is forecast before it lands (damage, hit chance,
-// crit, counter-blow, terrain reasons), every enemy telegraphs its
-// intent with a red thread, and each hero carries a signature ability
-// on a cooldown. The program hands the static game in: it copies game/
+// swarm across three hand-built maps: an 11x8 grid where every special
+// tile is labeled on the board (GROVE +DEF, SUNPATCH +ATK, POND SLOW,
+// BLOOM HEAL). Oversized expressive units carry name+HP pills, every
+// strike is forecast before it lands (damage, hit chance, crit,
+// counter-blow, terrain reasons), every enemy telegraphs its intent
+// with a thick red thread and a "strikes <hero>" callout, hits land
+// with slash arcs and outlined damage numbers, and the panel tracks
+// the five-hero squad roster. The flame-maned Kiln Queen bosses map 3.
+// The program hands the static game in: it copies game/
 // and screenshots/ to /output and writes /output/dossier.json with the
 // vendored make.fun library, after the authored self-check below proves
 // the shipped files describe a complete, playable tactics game.
@@ -62,6 +65,18 @@ function sunpetalSelfCheck(): string {
     ['turn order', render.includes('TURN ORDER')],
     ['enemy phase', main.includes('stepEnemy') && main.includes('ENEMY PHASE')],
     ['campaign end', main.includes('campaignWon') && engine.includes('campaignRank')],
+    // v2 readability pass: the board explains itself in one frame.
+    ['terrain label pills', ['GROVE +DEF', 'SUNPATCH +ATK', 'POND SLOW', 'BLOOM HEAL']
+      .every((label) => render.includes(label))],
+    ['intent callouts', render.includes('⚠ strikes ') && render.includes('advancing')],
+    ['name+hp pills', render.includes('BOARD_NAME') && render.includes('KILN QUEEN')],
+    ['oversized units', render.includes('unitScale') && render.includes('drawFace')],
+    ['boss flame mane', render.includes('Flame mane')],
+    ['slash fx', render.includes('drawFx') && main.includes('ui.slashes.push')],
+    ['splash rings', render.includes('ui.rings') && main.includes('ui.rings.push')],
+    ['squad roster', render.includes('YOUR SQUAD · 5 POLLINATORS')],
+    ['boss cover staging', main.includes("newBattle(2,") && main.includes('CRIT -18')],
+    ['victory tableau', render.includes('KILN QUEEN — DEFEATED')],
   ];
   const failed = checks.filter(([, ok]) => !ok).map(([name]) => name);
   if (failed.length > 0) {
@@ -71,7 +86,8 @@ function sunpetalSelfCheck(): string {
   const shots = existsSync(join(here, 'screenshots'))
     ? readdirSync(join(here, 'screenshots')).filter((name) => /\.(png|jpe?g)$/i.test(name)).length
     : 0;
-  return 'Sunpetal Command: 5 heroes, 5 enemy kinds, 3 maps, forecast+intent tactics, '
+  return 'Sunpetal Command v2: 5 heroes, 5 enemy kinds, 3 maps, labeled terrain, '
+    + 'intent callouts, slash fx, forecast tactics, '
     + shots + ' screenshots, ' + checks.length + '/' + checks.length + ' self-checks passed';
 }
 
